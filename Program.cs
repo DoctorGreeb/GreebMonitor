@@ -77,7 +77,7 @@ public sealed class MonitorForm : Form
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
-    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 48, Width = 620, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 48, Width = 560, Margin = Padding.Empty, Padding = Padding.Empty };
     private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 560, Height = 82, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
