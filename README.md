@@ -1,45 +1,63 @@
 # GreebMonitor
 
-Windows 10/11 x64 desktop game-monitoring overlay built with .NET 8 WinForms.
+Lightweight Windows 10/11 x64 game performance overlay built with .NET 8 WinForms.
 
-## Features
+## Default overlay
 
-- Total CPU usage and load per logical processor.
-- CPU temperature and clock sensors through LibreHardwareMonitor (availability depends on hardware and permissions).
-- NVIDIA GPU utilization, temperature, VRAM, power and core clock through nvidia-smi.
-- Physical RAM usage and committed-memory percentage.
-- Select a running game/application and monitor its process CPU usage and working-set RAM.
-- FPS and frametime capture through the official PresentMon console application.
-- 1% Low and 0.1% Low calculated from captured frame times.
-- Rolling CPU/GPU mini-history.
-- Always-on-top compact overlay mode.
-- Multiple NVIDIA GPUs supported.
+On launch, GreebMonitor opens as a compact, always-on-top overlay. By default it shows only:
+- FPS (when PresentMon capture is configured)
+- GPU load and temperature
+- CPU total load and temperature
+- Physical RAM usage
+
+Right-click the overlay or use the tray icon to open settings, select a game for FPS capture, configure PresentMon, hide the overlay, or exit.
+
+## Settings
+
+- Choose which metrics are visible.
+- Simple or detailed display (VRAM and RAM percentage in detailed mode).
+- Position: top-left, top-right, bottom-left, bottom-right, top-center or bottom-center.
+- Layout: single strip at the top, single strip at the bottom, or a vertical stack.
+- Font size, opacity and screen-edge margin.
+- Independent colors for FPS, GPU, CPU and RAM.
+- Configurable global hotkeys for show/hide and opening settings. Defaults: **Ctrl+G** to show/hide and **Ctrl+Shift+G** to open settings.
+- Settings are saved in `%AppData%\GreebMonitor\settings.json`.
+
+If a hotkey is already registered by another application, Windows will reject it; choose another combination in settings. Some games or anti-cheat systems may reserve or block global hotkeys.
+
+## Telemetry
+
+- CPU total load via Windows Performance Counters.
+- CPU temperature via LibreHardwareMonitor sensors (availability depends on hardware and permissions).
+- NVIDIA GPU load, temperature and VRAM through `nvidia-smi`.
+- Physical RAM usage via Windows `GlobalMemoryStatusEx`.
+- Multiple NVIDIA GPU cards are supported by the telemetry query; the compact overlay currently displays the first NVIDIA adapter returned by the driver.
+- FPS and frame-time sampling via PresentMon Console Application.
+
+## FPS setup
+
+1. Download the latest PresentMon Console Application release: https://github.com/GameTechDev/PresentMon/releases.
+2. Extract the PresentMon console executable.
+3. Right-click the overlay and choose **Указать PresentMon…**.
+4. Choose **Выбрать игру для FPS…** and select the running game.
+5. PresentMon records frame data; FPS appears in the overlay when samples are available.
+
+If capture is blocked or remains blank, try running GreebMonitor as administrator. FPS capture requires the PresentMon executable.
 
 ## Build
 
-Install the .NET 8 SDK, then from the repository folder run:
+Install the .NET 8 SDK and run in the repository folder:
 
     dotnet restore
     dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
-The executable is:
+Executable:
 
     bin\Release\net8.0-windows\win-x64\publish\GreebMonitor.exe
 
-## FPS setup
-
-1. Download the latest PresentMon Console Application release from https://github.com/GameTechDev/PresentMon/releases.
-2. Extract the PresentMon-*-x64.exe file.
-3. Start GreebMonitor, click Locate PresentMon, and select that executable.
-4. Select the running game in the process list and click Start FPS capture.
-5. The app reads the PresentMon CSV while it is being written and updates FPS, frametime, 1% Low and 0.1% Low.
-
-PresentMon uses Windows ETW. If capture is blocked or frame data remains blank, close the app and run GreebMonitor as administrator. FPS capture requires the PresentMon executable.
+GitHub Actions also builds the Windows x64 executable and uploads the `GreebMonitor-win-x64` artifact for each push to `main`.
 
 ## Notes
 
-- CPU temperature is not guaranteed on every system: sensor names and availability vary by hardware and firmware.
-- GPU telemetry requires a working NVIDIA driver and nvidia-smi.exe in PATH.
-- Process CPU is normalized to total system capacity (0–100%).
-- The current overlay is a compact always-on-top WinForms window, not a DirectX swap-chain overlay. Position it before launching a game.
-- 1% / 0.1% Low are calculated as the reciprocal of the average frame time in the slowest 1% / 0.1% of recorded frames.
+- The overlay is a lightweight borderless topmost window, not a DirectX swap-chain overlay. It may not appear over exclusive-fullscreen games; borderless-windowed mode is recommended.
+- CPU temperature availability depends on the CPU/motherboard sensor support.
