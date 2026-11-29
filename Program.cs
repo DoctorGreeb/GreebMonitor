@@ -331,6 +331,12 @@ public sealed class MonitorForm : Form
         PositionOverlay();
     }
 
+    private static Color ParseColor(string? value)
+    {
+        try { return ColorTranslator.FromHtml(string.IsNullOrWhiteSpace(value) ? "#FFFFFF" : value); }
+        catch { return Color.White; }
+    }
+
     private static string ComposeMetric(string name, params string?[] values) => name + "  " + string.Join("  ", values.Where(x => !string.IsNullOrWhiteSpace(x)));
     private static string Fmt(double value, string suffix) => double.IsNaN(value) ? "—" : (suffix == "%" ? $"{value:0}" : $"{value:0.0}") + suffix;
     private float SafeMemoryValue() { try { return memoryCounter?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
@@ -429,6 +435,19 @@ public sealed class MonitorForm : Form
         }
     }
 
+    private void StopCapture()
+    {
+        try
+        {
+            if (presentMonProcess is { HasExited: false }) presentMonProcess.Kill(true);
+            presentMonProcess?.WaitForExit(1500);
+        }
+        catch { }
+        presentMonProcess?.Dispose();
+        presentMonProcess = null;
+        frameTimes.Clear();
+    }
+
     private void StartCapture()
     {
         if (selectedPid <= 0 || string.IsNullOrWhiteSpace(presentMonPath)) return;
@@ -482,7 +501,7 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox fps, gpuLoad, gpuTemp, cpuLoad, cpuTemp, ram, detailed;
     private ComboBox position = null!, layout = null!, toggleKey = null!, settingsKey = null!;
     private readonly NumericUpDown fontSize, opacity, margin;
-    private CheckBox toggleCtrl = null!, toggleAlt = null!, toggleShift = null!, settingsCtrl = null!, settingsAlt = null!, settingsShift = null;
+    private CheckBox toggleCtrl = null!, toggleAlt = null!, toggleShift = null!, settingsCtrl = null!, settingsAlt = null!, settingsShift = null!;
     private readonly Button fpsColor, gpuColor, cpuColor, ramColor;
 
     public SettingsForm(MonitorSettings settings)
