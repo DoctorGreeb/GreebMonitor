@@ -143,7 +143,8 @@ public sealed class MonitorForm : Form
         coreGraphPanel.MouseDown += BeginDrag; coreGraphPanel.MouseMove += DragMove; coreGraphPanel.MouseUp += EndDrag;
         MouseDown += BeginDrag; MouseMove += DragMove; MouseUp += EndDrag;
         BuildMenu();
-        tray.Icon = SystemIcons.Application;
+        tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+        Icon = tray.Icon;
         tray.Text = "GreebMonitor";
         tray.ContextMenuStrip = menu;
         tray.Visible = true;
@@ -640,7 +641,7 @@ internal sealed class SettingsForm : Form
         gpuTemp = AddCheck(root, "Температура GPU", s.ShowGpuTemp);
         cpuLoad = AddCheck(root, "Загрузка CPU", s.ShowCpuLoad);
         cpuTemp = AddCheck(root, "Температура CPU", s.ShowCpuTemp);
-        cpuCores = AddCheck(root, "Загрузка по логическим ядрам CPU", s.ShowCpuCores, true);
+        cpuCores = AddCheck(root, "Загрузка по физическим ядрам CPU", s.ShowCpuCores, true);
         ram = AddCheck(root, "Использование RAM", s.ShowRam);
         detailed = AddCheck(root, "Подробный режим (VRAM, проценты RAM)", s.Detailed, true);
 
