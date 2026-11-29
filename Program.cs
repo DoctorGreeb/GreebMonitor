@@ -729,6 +729,77 @@ internal sealed class SettingsForm : Form
     }
 }
 
+
+internal sealed class FpsEtwCapture : IDisposable
+{
+    private static readonly Guid DxgiProvider = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
+    private readonly object gate = new();
+    private readonly ConcurrentQueue<long> presentTicks = new();
+    private TraceEventSession? session;
+    private Task? worker;
+    private int targetPid;
+
+    public void Start(int processId)
+    {
+        if (processId <= 0) throw new ArgumentOutOfRangeException(nameof(processId));
+        Stop();
+        while (presentTicks.TryDequeue(out _)) { }
+        targetPid = processId;
+        string sessionName = "GreebMonitor-" + Guid.NewGuid().ToString("N");
+        var newSession = new TraceEventSession(sessionName) { StopOnDispose = true };
+        try
+        {
+            newSession.EnableProvider(DxgiProvider, TraceEventLevel.Verbose, ulong.MaxValue);
+            newSession.Source.Dynamic.All += data =>
+            {
+                if (data.ProcessID != targetPid) return;
+                string eventName = data.EventName ?? string.Empty;
+                if (eventName.Equals("Present_Start", StringComparison.OrdinalIgnoreCase) ||
+                    eventName.Equals("PresentMultiplaneOverlay_Start", StringComparison.OrdinalIgnoreCase))
+                {
+                    presentTicks.Enqueue(Stopwatch.GetTimestamp());
+                }
+            };
+            lock (gate) session = newSession;
+            worker = Task.Factory.StartNew(() =>
+            {
+                try { newSession.Source.Process(); }
+                catch (Exception) { }
+            }, TaskCreationOptions.LongRunning);
+        }
+        catch
+        {
+            newSession.Dispose();
+            throw;
+        }
+    }
+
+    public double GetFps()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long cutoff = now - Stopwatch.Frequency;
+        while (presentTicks.TryPeek(out long oldest) && oldest < cutoff)
+            presentTicks.TryDequeue(out _);
+        return presentTicks.IsEmpty ? double.NaN : presentTicks.Count;
+    }
+
+    public void Dispose() => Stop();
+
+    private void Stop()
+    {
+        TraceEventSession? old;
+        lock (gate)
+        {
+            old = session;
+            session = null;
+            targetPid = 0;
+        }
+        try { old?.Dispose(); } catch { }
+        try { worker?.Wait(1000); } catch { }
+        worker = null;
+    }
+}
+
 internal sealed class CoreGraphPanel : Control
 {
     private readonly List<double>[] history = Enumerable.Range(0, 12).Select(_ => new List<double>()).ToArray();
