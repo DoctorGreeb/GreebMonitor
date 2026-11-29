@@ -65,15 +65,15 @@ impl GreebMonitor {
         style.spacing.item_spacing = egui::vec2(12.0, 10.0);
         cc.egui_ctx.set_style(style);
         let mut system = System::new();
-        system.refresh_cpu();
+        system.refresh_cpu_usage();
         system.refresh_memory();
         Self { settings: Settings::load(), system, nvml: Nvml::init().ok(),
             telemetry: Telemetry::default(), last_sample: Instant::now() - Duration::from_secs(2) }
     }
     fn sample(&mut self) {
-        self.system.refresh_cpu();
+        self.system.refresh_cpu_usage();
         self.system.refresh_memory();
-        self.telemetry.cpu = self.system.global_cpu_info().cpu_usage();
+        self.telemetry.cpu = self.system.global_cpu_usage();
         self.telemetry.ram_total_gb = self.system.total_memory() as f64 / 1_073_741_824.0;
         self.telemetry.ram_used_gb = (self.system.total_memory() - self.system.available_memory()) as f64 / 1_073_741_824.0;
         if let Some(nvml) = &self.nvml {
