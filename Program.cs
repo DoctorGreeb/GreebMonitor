@@ -210,7 +210,6 @@ public sealed class MonitorForm : Form
                 .ToArray();
             coreCpuCounters = instances.Select(name => new PerformanceCounter("Processor", "% Processor Time", name)).ToArray();
             physicalCoreMap = GetPhysicalCoreMap();
-            if (physicalCoreMap.Length == 0) physicalCoreMap = instances.Select((_, i) => new[] { i }).ToArray();
             coreCpuLoads = new double[physicalCoreMap.Length];
             foreach (var counter in coreCpuCounters) _ = counter.NextValue();
             memoryCounter = new PerformanceCounter("Memory", "% Committed Bytes In Use");
