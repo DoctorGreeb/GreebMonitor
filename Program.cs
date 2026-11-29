@@ -77,15 +77,15 @@ public sealed class MonitorForm : Form
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
-    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 46, Width = 820, Margin = Padding.Empty, Padding = new Padding(2, 0, 2, 0), BackColor = Color.FromArgb(24, 28, 36) };
-    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 820, Height = 78, Margin = new Padding(8, 0, 8, 0), Padding = new Padding(0, 0, 0, 2), BackColor = Color.FromArgb(24, 28, 36) };
+    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 46, Width = 1, Margin = Padding.Empty, Padding = new Padding(2, 0, 2, 0), BackColor = Color.FromArgb(24, 28, 36) };
+    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 1, Height = 78, Margin = new Padding(8, 0, 8, 0), Padding = new Padding(0, 0, 0, 2), BackColor = Color.FromArgb(24, 28, 36) };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
-    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 816, Height = 30, ForeColor = Color.FromArgb(190, 199, 212), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.FromArgb(24, 28, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
+    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 1, Height = 30, ForeColor = Color.FromArgb(190, 199, 212), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.FromArgb(24, 28, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -138,14 +138,14 @@ public sealed class MonitorForm : Form
             label.Margin = new Padding(0, 0, 8, 0);
             label.Padding = new Padding(2, 0, 0, 0);
             label.TextAlign = ContentAlignment.MiddleLeft;
-            label.AutoEllipsis = true;
+            label.AutoEllipsis = false;
             label.MouseDown += BeginDrag;
             label.MouseMove += DragMove;
             label.MouseUp += EndDrag;
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
             metricsLine.Controls.Add(label);
         }
-        fpsLabel.Width = 100; gpuLabel.Width = 220; cpuLabel.Width = 180; ramLabel.Width = 280;
+        fpsLabel.Width = 1; gpuLabel.Width = 1; cpuLabel.Width = 1; ramLabel.Width = 1;
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         metricsLine.Dock = DockStyle.Fill;
@@ -383,6 +383,23 @@ public sealed class MonitorForm : Form
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
         cpuLabel.ForeColor = ParseColor(settings.CpuColor);
         ramLabel.ForeColor = ParseColor(settings.RamColor);
+
+        // Size every metric from its real rendered text. The complete row width is
+        // the sum of visible label widths + their margins + panel padding.
+        int metricsWidth = metricsLine.Padding.Horizontal;
+        foreach (var label in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel })
+        {
+            if (!label.Visible) continue;
+            int textWidth = TextRenderer.MeasureText(label.Text, label.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            label.Width = textWidth + label.Padding.Horizontal + 8;
+            metricsWidth += label.Width + label.Margin.Horizontal;
+        }
+        metricsLine.Width = Math.Max(1, metricsWidth);
+        int hintWidth = TextRenderer.MeasureText(hotkeyHint.Text, hotkeyHint.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + hotkeyHint.Padding.Horizontal + 8;
+        metricsColumn.Width = Math.Max(metricsLine.Width, hintWidth);
+        hotkeyHint.Width = metricsColumn.Width;
+        metricsLine.Dock = DockStyle.None;
+        hotkeyHint.Dock = DockStyle.None;
         PerformLayout();
         PositionOverlay();
     }
