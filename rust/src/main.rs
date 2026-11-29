@@ -46,6 +46,8 @@ struct Telemetry {
     ram_total_gb: f64,
     gpu: Option<u32>,
     gpu_temp: Option<u32>,
+    gpu_mem_used: Option<u64>,
+    gpu_mem_total: Option<u64>,
     fps: Option<u32>,
     gpu_name: String,
 }
@@ -81,6 +83,10 @@ impl GreebMonitor {
                 self.telemetry.gpu_name = device.name().unwrap_or_else(|_| "NVIDIA GPU".into());
                 self.telemetry.gpu = device.utilization_rates().ok().map(|u| u.gpu);
                 self.telemetry.gpu_temp = device.temperature(TemperatureSensor::Gpu).ok();
+                if let Ok(memory) = device.memory_info() {
+                    self.telemetry.gpu_mem_used = Some(memory.used / 1_048_576);
+                    self.telemetry.gpu_mem_total = Some(memory.total / 1_048_576);
+                }
             }
         }
         self.last_sample = Instant::now();
@@ -124,8 +130,12 @@ impl App for GreebMonitor {
                 ui.horizontal_wrapped(|ui| {
                     if self.settings.show_fps { Self::metric(ui, "FPS", "—", egui::Color32::WHITE); }
                     if self.settings.show_gpu {
-                        let value = self.telemetry.gpu.map(|v| format!("{v:.0}%")).unwrap_or_else(|| "—".into());
-                        Self::metric(ui, "GPU LOAD", &value, egui::Color32::from_rgb(101, 214, 255));
+                        let value = self.telemetry.gpu.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
+                        let memory = match (self.telemetry.gpu_mem_used, self.telemetry.gpu_mem_total) {
+                            (Some(used), Some(total)) => format!("  VRAM {used}/{total} MB"),
+                            _ => String::new(),
+                        };
+                        Self::metric(ui, "GPU LOAD", &(value + &memory), egui::Color32::from_rgb(101, 214, 255));
                     }
                     if self.settings.show_gpu_temp {
                         let value = self.telemetry.gpu_temp.map(|v| format!("{v} °C")).unwrap_or_else(|| "—".into());
