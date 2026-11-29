@@ -304,7 +304,10 @@ public sealed class MonitorForm : Form
             foreach (var h in hardware.Hardware) UpdateHardwareTree(h);
             var allHardware = hardware.Hardware.SelectMany(FlattenHardware).ToList();
             var sensors = allHardware
-                .Where(h => h.HardwareType == HardwareType.Cpu || h.HardwareType == HardwareType.Motherboard)
+                .Where(h => h.HardwareType == HardwareType.Cpu || h.HardwareType == HardwareType.Motherboard ||
+                    h.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+                    h.Name.Contains("Ryzen", StringComparison.OrdinalIgnoreCase) ||
+                    h.Name.Contains("AMD", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(h => h.Sensors.Select(s => (hardware: h, sensor: s)))
                 .Where(x => x.sensor.SensorType == SensorType.Temperature && x.sensor.Value.HasValue
                     && x.sensor.Value.Value > 1 && x.sensor.Value.Value < 120
@@ -312,7 +315,10 @@ public sealed class MonitorForm : Form
                         x.sensor.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
                         x.sensor.Name.Contains("Socket", StringComparison.OrdinalIgnoreCase) ||
                         x.sensor.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) ||
-                        x.sensor.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase)))
+                        x.sensor.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("CCD", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("Package", StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(x => x.hardware.HardwareType == HardwareType.Cpu)
                 .Select(x => x.sensor)
                 .ToList();
@@ -332,6 +338,7 @@ public sealed class MonitorForm : Form
                     s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase));
             var temp = preferred.FirstOrDefault();
             if (temp?.Value is float value) cpuTemp = value;
+            else cpuTemp = double.NaN;
         }
         catch { }
     }
@@ -366,7 +373,7 @@ public sealed class MonitorForm : Form
 
     private void UpdateOverlayText()
     {
-        fpsLabel.Text = double.IsNaN(currentFps) ? "FPS  —" : $"FPS  {currentFps:0}";
+        fpsLabel.Text = double.IsNaN(currentFps) ? (selectedPid > 0 ? "FPS  ожидание…" : "FPS  выберите игру в меню") : $"FPS  {currentFps:0}";
         gpuLabel.Text = $"GPU  {Fmt(gpuLoad, "%")}  {Fmt(gpuTemp, "°C")}" + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, " MB")}/{Fmt(gpuVramTotal, " MB")}" : "");
         cpuLabel.Text = $"CPU  {Fmt(cpuLoadValue, "%")}  {Fmt(cpuTemp, "°C")}";
         ramLabel.Text = $"RAM  {Fmt(ramUsed, " GB")}/{Fmt(ramTotal, " GB")}" + (settings.Detailed && memoryCounter is not null ? $"  Commit {SafeMemoryValue():0}%" : "");
@@ -378,7 +385,7 @@ public sealed class MonitorForm : Form
         cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
         coreGraphPanel.Visible = settings.ShowCpuCores && coreCpuLoads.Length > 0;
         ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
-        hotkeyHint.Text = $"{FormatHotkey(settings.ToggleCtrl, settings.ToggleAlt, settings.ToggleShift, settings.ToggleKey)} — показать / скрыть  ·  {FormatHotkey(settings.SettingsCtrl, settings.SettingsAlt, settings.SettingsShift, settings.SettingsKey)} — настройки";
+        hotkeyHint.Text = $"{FormatHotkey(settings.ToggleCtrl, settings.ToggleAlt, settings.ToggleShift, settings.ToggleKey)} — HUD  ·  {FormatHotkey(settings.SettingsCtrl, settings.SettingsAlt, settings.SettingsShift, settings.SettingsKey)} — настройки";
         fpsLabel.ForeColor = ParseColor(settings.FpsColor);
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
         cpuLabel.ForeColor = ParseColor(settings.CpuColor);
@@ -395,9 +402,9 @@ public sealed class MonitorForm : Form
             metricsWidth += label.Width + label.Margin.Horizontal;
         }
         metricsLine.Width = Math.Max(1, metricsWidth);
-        int hintWidth = TextRenderer.MeasureText(hotkeyHint.Text, hotkeyHint.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + hotkeyHint.Padding.Horizontal + 8;
-        metricsColumn.Width = Math.Max(metricsLine.Width, hintWidth);
-        hotkeyHint.Width = metricsColumn.Width;
+        metricsColumn.Width = metricsLine.Width;
+        hotkeyHint.Width = metricsLine.Width;
+        hotkeyHint.AutoEllipsis = true;
         metricsLine.Dock = DockStyle.None;
         hotkeyHint.Dock = DockStyle.None;
         PerformLayout();
