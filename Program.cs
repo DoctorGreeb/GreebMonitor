@@ -93,6 +93,7 @@ public sealed class MonitorForm : Form
     private double ramUsed = double.NaN, ramTotal = double.NaN;
     private double gpuVramUsed = double.NaN, gpuVramTotal = double.NaN;
     private bool hotkeyToggleRegistered, hotkeySettingsRegistered;
+    private bool userMoved;
     private SettingsForm? settingsForm;
     private string? selectedProcessName;
     private bool dragging;
@@ -346,6 +347,7 @@ public sealed class MonitorForm : Form
         overlayPanel.Controls.SetChildIndex(cpuLabel, 2);
         overlayPanel.Controls.SetChildIndex(ramLabel, 3);
         Padding = new Padding(settings.Margin, 6, settings.Margin, 6);
+        userMoved = false;
         UpdateOverlayText();
         RegisterHotkeys();
     }
@@ -353,7 +355,8 @@ public sealed class MonitorForm : Form
     private void PositionOverlay()
     {
         if (!IsHandleCreated) return;
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        if (userMoved) return;
+        var area = Screen.FromControl(this).WorkingArea;
         int x = settings.Position switch
         {
             OverlayPosition.TopRight or OverlayPosition.BottomRight => area.Right - Width - settings.Margin,
@@ -449,6 +452,7 @@ public sealed class MonitorForm : Form
     {
         if (e.Button != MouseButtons.Left) return;
         dragging = true;
+        userMoved = true;
         dragOffset = e.Location;
     }
     private void DragMove(object? sender, MouseEventArgs e)
@@ -611,7 +615,7 @@ internal sealed class ProcessPickerForm : Form
         Controls.Add(panel); panel.Controls.Add(list, 0, 0);
         foreach (var p in Process.GetProcesses())
         {
-            try { if (!string.IsNullOrWhiteSpace(p.MainWindowTitle)) list.Items.Add(new ProcessChoice { Id = p.Id, Name = p.ProcessName }); }
+            try { if (p.Id != Environment.ProcessId && !string.IsNullOrWhiteSpace(p.MainWindowTitle)) list.Items.Add(new ProcessChoice { Id = p.Id, Name = p.ProcessName }); }
             catch { }
             finally { p.Dispose(); }
         }
