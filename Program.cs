@@ -776,13 +776,14 @@ internal sealed class CoreGraphPanel : Control
             using var accent = new Pen(Color.FromArgb(255, 112, 190, 132), 1.5f);
             using var textBrush = new SolidBrush(Color.Gainsboro);
             e.Graphics.FillRoundedRectangle(bg, rect, 5);
-            e.Graphics.DrawString($"Ядро {i + 1}  {values[i]:0}%", Font, textBrush, x + 4, 3);
+            e.Graphics.DrawString($"Ядро {i + 1}  {(double.IsFinite(values[i]) ? values[i].ToString("0", CultureInfo.InvariantCulture) + "%" : "—")}", Font, textBrush, x + 4, 3);
             var points = history[i];
             if (points.Count > 1)
             {
                 var line = new PointF[points.Count];
                 for (int j = 0; j < points.Count; j++)
-                    line[j] = new PointF(x + 4 + j * Math.Max(1, cellW - 8) / (float)(points.Count - 1), Height - 8 - (float)Math.Clamp(points[j], 0, 100) * (Height - 28) / 100f);
+                    double sample = double.IsFinite(points[j]) ? Math.Clamp(points[j], 0, 100) : 0;
+                    line[j] = new PointF(x + 4 + j * Math.Max(1, cellW - 8) / (float)(points.Count - 1), Height - 8 - (float)sample * (Height - 28) / 100f);
                 e.Graphics.DrawLines(accent, line);
             }
         }
