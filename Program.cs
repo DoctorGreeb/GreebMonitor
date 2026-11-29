@@ -79,6 +79,7 @@ public sealed class MonitorForm : Form
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
+    private readonly Label hotkeyHint = new() { AutoSize = true, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 8, FontStyle.Regular), BackColor = Color.Transparent };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -137,10 +138,12 @@ public sealed class MonitorForm : Form
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
         }
         coreGraphPanel.Margin = new Padding(8, 2, 8, 4);
-        coreGraphPanel.Size = new Size(360, 66);
+        coreGraphPanel.Size = new Size(600, 82);
         coreGraphPanel.Visible = settings.ShowCpuCores;
         overlayPanel.Controls.Add(coreGraphPanel);
         coreGraphPanel.MouseDown += BeginDrag; coreGraphPanel.MouseMove += DragMove; coreGraphPanel.MouseUp += EndDrag;
+        hotkeyHint.Margin = new Padding(8, 0, 8, 2);
+        overlayPanel.Controls.Add(hotkeyHint);
         MouseDown += BeginDrag; MouseMove += DragMove; MouseUp += EndDrag;
         BuildMenu();
         tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
@@ -392,6 +395,7 @@ public sealed class MonitorForm : Form
         cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
         coreGraphPanel.Visible = settings.ShowCpuCores && coreCpuLoads.Length > 0;
         ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
+        hotkeyHint.Text = $"{FormatHotkey(settings.ToggleCtrl, settings.ToggleAlt, settings.ToggleShift, settings.ToggleKey)} — показать / скрыть  ·  {FormatHotkey(settings.SettingsCtrl, settings.SettingsAlt, settings.SettingsShift, settings.SettingsKey)} — настройки";
         fpsLabel.ForeColor = ParseColor(settings.FpsColor);
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
         cpuLabel.ForeColor = ParseColor(settings.CpuColor);
@@ -456,6 +460,15 @@ public sealed class MonitorForm : Form
     }
 
     private static string ComposeMetric(string name, params string?[] values) => name + "  " + string.Join("  ", values.Where(x => !string.IsNullOrWhiteSpace(x)));
+    private static string FormatHotkey(bool ctrl, bool alt, bool shift, Keys key)
+    {
+        var parts = new List<string>();
+        if (ctrl) parts.Add("Ctrl");
+        if (alt) parts.Add("Alt");
+        if (shift) parts.Add("Shift");
+        parts.Add(key.ToString());
+        return string.Join("+", parts);
+    }
     private static string Fmt(double value, string suffix) => double.IsNaN(value) ? "—" : (suffix == "%" ? $"{value:0}" : $"{value:0.0}") + suffix;
     private float SafeMemoryValue() { try { return memoryCounter?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
 
@@ -767,26 +780,43 @@ internal sealed class CoreGraphPanel : Control
         base.OnPaint(e);
         if (values.Length == 0) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int count = values.Length, gap = 5, cellW = Math.Max(30, (ClientSize.Width - gap * (count - 1)) / count);
+        int count = values.Length, gap = 6, cellW = Math.Max(30, (ClientSize.Width - gap * (count - 1)) / count);
+        using var bg = new SolidBrush(Color.FromArgb(34, 39, 48));
+        using var accent = new Pen(Color.FromArgb(255, 112, 190, 132), 2f);
+        using var textBrush = new SolidBrush(Color.Gainsboro);
         for (int i = 0; i < count; i++)
         {
             int x = i * (cellW + gap);
             var rect = new Rectangle(x, 0, cellW, Height - 2);
-            using var bg = new SolidBrush(Color.FromArgb(34, 39, 48));
-            using var accent = new Pen(Color.FromArgb(255, 112, 190, 132), 1.5f);
-            using var textBrush = new SolidBrush(Color.Gainsboro);
             e.Graphics.FillRoundedRectangle(bg, rect, 5);
-            e.Graphics.DrawString($"Ядро {i + 1}  {(double.IsFinite(values[i]) ? values[i].ToString("0", CultureInfo.InvariantCulture) + "%" : "—")}", Font, textBrush, x + 4, 3);
+
+            // Compact two-digit core number at the left; the graph runs beside it.
+            string number = (i + 1).ToString("00", CultureInfo.InvariantCulture);
+            using var numberFont = new Font(Font.FontFamily, 9, FontStyle.Bold);
+            e.Graphics.DrawString(number, numberFont, textBrush, x + 5, (Height - numberFont.Height) / 2f);
+
             var points = history[i];
+            int graphX = x + 27;
+            int graphWidth = Math.Max(8, cellW - 32);
+            int graphTop = 9;
+            int graphHeight = Height - 20;
+            using var gridPen = new Pen(Color.FromArgb(55, 120, 130, 145), 1f);
+            e.Graphics.DrawLine(gridPen, graphX, graphTop + graphHeight / 2, graphX + graphWidth, graphTop + graphHeight / 2);
             if (points.Count > 1)
             {
                 var line = new PointF[points.Count];
                 for (int j = 0; j < points.Count; j++)
                 {
                     double sample = double.IsFinite(points[j]) ? Math.Clamp(points[j], 0, 100) : 0;
-                    line[j] = new PointF(x + 4 + j * Math.Max(1, cellW - 8) / (float)(points.Count - 1), Height - 8 - (float)sample * (Height - 28) / 100f);
+                    line[j] = new PointF(graphX + j * graphWidth / (float)(points.Count - 1),
+                        graphTop + graphHeight - (float)sample * graphHeight / 100f);
                 }
                 e.Graphics.DrawLines(accent, line);
+            }
+            else if (points.Count == 1 && double.IsFinite(points[0]))
+            {
+                float y = graphTop + graphHeight - (float)Math.Clamp(points[0], 0, 100) * graphHeight / 100f;
+                e.Graphics.DrawLine(accent, graphX, y, graphX + graphWidth, y);
             }
         }
     }
