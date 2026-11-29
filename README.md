@@ -5,12 +5,12 @@ Lightweight Windows 10/11 x64 game performance overlay built with .NET 8 WinForm
 ## Default overlay
 
 On launch, GreebMonitor opens as a compact, always-on-top overlay. By default it shows only:
-- FPS (when PresentMon capture is configured)
+- FPS (after selecting a running game; captured internally through Windows ETW)
 - GPU load and temperature
 - CPU total load and temperature
 - Physical RAM usage
 
-Right-click the overlay or use the tray icon to open settings, select a game for FPS capture, configure PresentMon, hide the overlay, or exit.
+Right-click the overlay or use the tray icon to open settings, select a game for FPS capture, hide the overlay, or exit.
 
 ## Settings
 
@@ -32,17 +32,15 @@ If a hotkey is already registered by another application, Windows will reject it
 - NVIDIA GPU load, temperature and VRAM through `nvidia-smi`.
 - Physical RAM usage via Windows `GlobalMemoryStatusEx`.
 - Multiple NVIDIA GPU cards are supported by the telemetry query; the compact overlay currently displays the first NVIDIA adapter returned by the driver.
-- FPS and frame-time sampling via PresentMon Console Application.
+- FPS sampling from DXGI Present ETW events directly inside GreebMonitor; no external capture executable is required.
 
 ## FPS setup
 
-1. Download the latest PresentMon Console Application release: https://github.com/GameTechDev/PresentMon/releases.
-2. Extract the PresentMon console executable.
-3. Right-click the overlay and choose **Указать PresentMon…**.
-4. Choose **Выбрать игру для FPS…** and select the running game.
-5. PresentMon records frame data; FPS appears in the overlay when samples are available.
+1. Run GreebMonitor (administrator rights may be required to start an ETW trace session).
+2. Right-click the overlay and choose **Выбрать игру для FPS…**.
+3. Select the running game. GreebMonitor listens to Windows DXGI Present ETW events itself and calculates a rolling one-second FPS value.
 
-If capture is blocked or remains blank, try running GreebMonitor as administrator. FPS capture requires the PresentMon executable.
+No PresentMon executable or separate capture application is required. The built-in DXGI event path reports application presents; it may not exactly match displayed FPS in every game, especially titles using unusual presentation paths.
 
 ## Build
 
