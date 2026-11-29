@@ -652,7 +652,7 @@ internal sealed class SettingsForm : Form
         footer.Controls.Add(save); footer.Controls.Add(cancel);
         AcceptButton = save; CancelButton = cancel;
     }
-    private static FlowLayoutPanel Card(Control parent, string title, string subtitle, int column, int row)
+    private static FlowLayoutPanel Card(TableLayoutPanel parent, string title, string subtitle, int column, int row)
     {
         var card = new FlowLayoutPanel { Width = 490, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Surface, Padding = new Padding(18), Margin = new Padding(0, 0, 12, 14) };
         card.Controls.Add(new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 12, FontStyle.Bold), ForeColor = Accent, Margin = new Padding(0, 0, 0, 3) });
