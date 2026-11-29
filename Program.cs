@@ -345,7 +345,7 @@ public sealed class MonitorForm : Form
         ramLabel.Text = $"RAM  {Fmt(ramUsed, " GB")}/{Fmt(ramTotal, " GB")}" + (settings.Detailed && memoryCounter is not null ? $"  Commit {SafeMemoryValue():0}%" : "");
         fpsLabel.Visible = settings.ShowFps;
         gpuLabel.Visible = settings.ShowGpuLoad || settings.ShowGpuTemp;
-        cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp;
+        cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp || settings.ShowCpuCores;
         ramLabel.Visible = settings.ShowRam;
         gpuLabel.Text = ComposeMetric("GPU", settings.ShowGpuLoad ? Fmt(gpuLoad, "%") : null, settings.ShowGpuTemp ? Fmt(gpuTemp, "°C") : null) + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, "MB")}/{Fmt(gpuVramTotal, "MB")}" : "");
         string cores = settings.ShowCpuCores && coreCpuLoads.Length > 0
@@ -530,7 +530,7 @@ public sealed class MonitorForm : Form
 internal sealed class SettingsForm : Form
 {
     private readonly MonitorSettings s;
-    private readonly CheckBox fps, gpuLoad, gpuTemp, cpuLoad, cpuTemp, ram, detailed;
+    private readonly CheckBox fps, gpuLoad, gpuTemp, cpuLoad, cpuTemp, cpuCores, ram, detailed;
     private ComboBox position = null!, layout = null!, toggleKey = null!, settingsKey = null!;
     private readonly NumericUpDown fontSize, opacity, margin;
     private CheckBox toggleCtrl = null!, toggleAlt = null!, toggleShift = null!, settingsCtrl = null!, settingsAlt = null!, settingsShift = null!;
@@ -558,7 +558,7 @@ internal sealed class SettingsForm : Form
         gpuTemp = AddCheck(root, "Температура GPU", s.ShowGpuTemp);
         cpuLoad = AddCheck(root, "Загрузка CPU", s.ShowCpuLoad);
         cpuTemp = AddCheck(root, "Температура CPU", s.ShowCpuTemp);
-        var cpuCores = AddCheck(root, "Загрузка по логическим ядрам CPU", s.ShowCpuCores, true);
+        cpuCores = AddCheck(root, "Загрузка по логическим ядрам CPU", s.ShowCpuCores, true);
         ram = AddCheck(root, "Использование RAM", s.ShowRam);
         detailed = AddCheck(root, "Подробный режим (VRAM, проценты RAM)", s.Detailed, true);
 
@@ -591,7 +591,7 @@ internal sealed class SettingsForm : Form
     private void SaveToModel()
     {
         s.ShowFps = fps.Checked; s.ShowGpuLoad = gpuLoad.Checked; s.ShowGpuTemp = gpuTemp.Checked;
-        s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowCpuCores = root.Controls.OfType<CheckBox>().FirstOrDefault(c => c.Text == "Загрузка по логическим ядрам CPU")?.Checked ?? true; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
+        s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowCpuCores = cpuCores.Checked; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
         s.Position = Enum.Parse<OverlayPosition>(position.SelectedItem!.ToString()!);
         s.Layout = Enum.Parse<OverlayLayout>(layout.SelectedItem!.ToString()!);
         s.FontSize = (int)fontSize.Value; s.OpacityPercent = (int)opacity.Value; s.Margin = (int)margin.Value;
