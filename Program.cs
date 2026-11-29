@@ -361,11 +361,7 @@ public sealed class MonitorForm : Form
             OverlayPosition.TopCenter or OverlayPosition.BottomCenter => area.Left + (area.Width - Width) / 2,
             _ => area.Left + settings.Margin
         };
-        int y = settings.Position switch
-        {
-            OverlayPosition.BottomLeft or OverlayPosition.BottomRight or OverlayPosition.BottomCenter => area.Bottom - Height - settings.Margin,
-            _ => area.Top + settings.Margin
-        };
+        int y = settings.Layout == OverlayLayout.BottomStrip || (settings.Layout == OverlayLayout.Stacked && settings.Position is OverlayPosition.BottomLeft or OverlayPosition.BottomRight or OverlayPosition.BottomCenter) ? area.Bottom - Height - settings.Margin : area.Top + settings.Margin;
         Location = new Point(Math.Max(area.Left, x), Math.Max(area.Top, y));
     }
 
@@ -378,6 +374,7 @@ public sealed class MonitorForm : Form
         uint settingsMods = ModNoRepeat | (settings.SettingsCtrl ? ModControl : 0) | (settings.SettingsAlt ? ModAlt : 0) | (settings.SettingsShift ? ModShift : 0);
         hotkeyToggleRegistered = RegisterHotKey(Handle, HotkeyToggle, toggleMods, (uint)settings.ToggleKey);
         hotkeySettingsRegistered = RegisterHotKey(Handle, HotkeySettings, settingsMods, (uint)settings.SettingsKey);
+        if (!hotkeyToggleRegistered || !hotkeySettingsRegistered) MessageBox.Show(this, "Одна из горячих клавиш занята другой программой. Измените её в настройках GreebMonitor.", "GreebMonitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     protected override void WndProc(ref Message m)
@@ -480,9 +477,9 @@ internal sealed class SettingsForm : Form
 {
     private readonly MonitorSettings s;
     private readonly CheckBox fps, gpuLoad, gpuTemp, cpuLoad, cpuTemp, ram, detailed;
-    private readonly ComboBox position, layout, toggleKey, settingsKey;
+    private ComboBox position = null!, layout = null!, toggleKey = null!, settingsKey = null!;
     private readonly NumericUpDown fontSize, opacity, margin;
-    private readonly CheckBox toggleCtrl, toggleAlt, toggleShift, settingsCtrl, settingsAlt, settingsShift;
+    private CheckBox toggleCtrl = null!, toggleAlt = null!, toggleShift = null!, settingsCtrl = null!, settingsAlt = null!, settingsShift = null;
     private readonly Button fpsColor, gpuColor, cpuColor, ramColor;
 
     public SettingsForm(MonitorSettings settings)
