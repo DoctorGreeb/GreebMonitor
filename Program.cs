@@ -362,36 +362,6 @@ public sealed class MonitorForm : Form
         catch { }
     }
 
-    private void ReadFpsCsv()
-    {
-        if (string.IsNullOrWhiteSpace(captureCsvPath) || !File.Exists(captureCsvPath)) return;
-        try
-        {
-            using var reader = new StreamReader(captureCsvPath, Encoding.UTF8, true);
-            string? header = reader.ReadLine();
-            if (string.IsNullOrWhiteSpace(header)) return;
-            var columns = header.Split(',');
-            int ix = Array.FindIndex(columns, x => x.Trim().Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase));
-            if (ix < 0) ix = Array.FindIndex(columns, x => x.Trim().Equals("MsBetweenDisplayChange", StringComparison.OrdinalIgnoreCase));
-            if (ix < 0) return;
-            var recent = new Queue<double>();
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
-            {
-                var fields = line.Split(',');
-                if (fields.Length > ix && double.TryParse(fields[ix], NumberStyles.Any, CultureInfo.InvariantCulture, out double ms) && ms > 0 && ms < 1000)
-                {
-                    recent.Enqueue(ms);
-                    while (recent.Count > 120) recent.Dequeue();
-                }
-            }
-            if (recent.Count > 0) frameTimes.Clear();
-            if (recent.Count > 0) frameTimes.AddRange(recent);
-        }
-        catch (IOException) { }
-        catch { }
-    }
-
     private void UpdateOverlayText()
     {
         fpsLabel.Text = double.IsNaN(currentFps) ? "FPS  —" : $"FPS  {currentFps:0}";
