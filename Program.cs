@@ -77,15 +77,15 @@ public sealed class MonitorForm : Form
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
-    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 48, Width = 560, Margin = Padding.Empty, Padding = Padding.Empty };
-    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 560, Height = 82, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
+    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 44, Width = 760, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 760, Height = 76, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
-    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 560, Height = 30, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 16, FontStyle.Regular), BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 760, Height = 28, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -142,16 +142,16 @@ public sealed class MonitorForm : Form
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
             metricsLine.Controls.Add(label);
         }
-        fpsLabel.Width = 65; gpuLabel.Width = 150; cpuLabel.Width = 135; ramLabel.Width = 150;
-        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        fpsLabel.Width = 90; gpuLabel.Width = 230; cpuLabel.Width = 190; ramLabel.Width = 210;
+        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         metricsLine.Dock = DockStyle.Fill;
         metricsColumn.Controls.Add(metricsLine, 0, 0);
         hotkeyHint.Dock = DockStyle.Fill;
         metricsColumn.Controls.Add(hotkeyHint, 0, 1);
         overlayPanel.Controls.Add(metricsColumn);
         coreGraphPanel.Margin = new Padding(8, 0, 8, 0);
-        coreGraphPanel.Size = new Size(600, 82);
+        coreGraphPanel.Size = new Size(600, 76);
         coreGraphPanel.Visible = settings.ShowCpuCores;
         overlayPanel.Controls.Add(coreGraphPanel);
         coreGraphPanel.MouseDown += BeginDrag; coreGraphPanel.MouseMove += DragMove; coreGraphPanel.MouseUp += EndDrag;
@@ -458,7 +458,7 @@ public sealed class MonitorForm : Form
         Font = new Font("Segoe UI", Math.Clamp(settings.FontSize, 8, 30), FontStyle.Bold);
         foreach (var l in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel }) l.Font = Font;
         coreGraphPanel.Visible = settings.ShowCpuCores && coreCpuLoads.Length > 0;
-        overlayPanel.FlowDirection = FlowDirection.LeftToRight;
+        overlayPanel.FlowDirection = settings.Layout == OverlayLayout.Stacked ? FlowDirection.TopDown : FlowDirection.LeftToRight;
         overlayPanel.WrapContents = false;
         overlayPanel.Controls.SetChildIndex(metricsColumn, 0);
         overlayPanel.Controls.SetChildIndex(coreGraphPanel, 1);
@@ -578,126 +578,136 @@ internal sealed class SettingsForm : Form
     private readonly NumericUpDown fontSize, opacity, margin;
     private CheckBox toggleCtrl = null!, toggleAlt = null!, toggleShift = null!, settingsCtrl = null!, settingsAlt = null!, settingsShift = null!;
     private readonly Button fpsColor, gpuColor, cpuColor, ramColor;
+    private static readonly Color Surface = Color.FromArgb(31, 36, 46);
+    private static readonly Color Accent = Color.FromArgb(103, 180, 255);
 
     public SettingsForm(MonitorSettings settings)
     {
         s = settings;
-        Text = "GreebMonitor — настройки";
+        Text = "GreebMonitor • Настройки";
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false; MinimizeBox = false;
-        ClientSize = new Size(540, 650);
-        BackColor = Color.FromArgb(28, 31, 39);
-        ForeColor = Color.White;
-        Font = new Font("Segoe UI", 9);
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 2, Padding = new Padding(14) };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MinimumSize = new Size(650, 700);
+        Size = new Size(760, 820);
+        BackColor = Color.FromArgb(19, 23, 31);
+        ForeColor = Color.FromArgb(235, 239, 245);
+        Font = new Font("Segoe UI", 9.5f);
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(22), BackColor = BackColor };
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         Controls.Add(root);
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = BackColor };
+        root.Controls.Add(scroll, 0, 0);
+        var content = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0,0,8,12), BackColor = BackColor };
+        scroll.Controls.Add(content);
+        content.Controls.Add(new Label { Text = "Настройте игровой HUD под себя", AutoSize = true, Font = new Font("Segoe UI", 19, FontStyle.Bold), ForeColor = Color.White, Margin = new Padding(2, 0, 0, 4) });
+        content.Controls.Add(new Label { Text = "Показатели, внешний вид и управление оверлеем", AutoSize = true, ForeColor = Color.FromArgb(153, 164, 181), Margin = new Padding(3, 0, 0, 18) });
 
-        AddHeader(root, "Что показывать");
-        fps = AddCheck(root, "FPS", s.ShowFps);
-        gpuLoad = AddCheck(root, "Загрузка GPU", s.ShowGpuLoad);
-        gpuTemp = AddCheck(root, "Температура GPU", s.ShowGpuTemp);
-        cpuLoad = AddCheck(root, "Загрузка CPU", s.ShowCpuLoad);
-        cpuTemp = AddCheck(root, "Температура CPU", s.ShowCpuTemp);
-        cpuCores = AddCheck(root, "Загрузка по физическим ядрам CPU", s.ShowCpuCores, true);
-        ram = AddCheck(root, "Использование RAM", s.ShowRam);
-        detailed = AddCheck(root, "Подробный режим (VRAM, проценты RAM)", s.Detailed, true);
+        var display = Card(content, "01  Показатели", "Выберите данные, которые будут видны в игре");
+        fps = AddCheck(display, "FPS", s.ShowFps);
+        gpuLoad = AddCheck(display, "Загрузка видеокарты", s.ShowGpuLoad);
+        gpuTemp = AddCheck(display, "Температура видеокарты", s.ShowGpuTemp);
+        cpuLoad = AddCheck(display, "Загрузка процессора", s.ShowCpuLoad);
+        cpuTemp = AddCheck(display, "Температура процессора", s.ShowCpuTemp);
+        cpuCores = AddCheck(display, "Графики физических ядер CPU", s.ShowCpuCores);
+        ram = AddCheck(display, "Использование оперативной памяти", s.ShowRam);
+        detailed = AddCheck(display, "Расширенные данные (VRAM и процент RAM)", s.Detailed);
 
-        AddHeader(root, "Вид и расположение");
-        position = AddCombo(root, "Положение", Enum.GetNames<OverlayPosition>(), s.Position.ToString());
-        layout = AddCombo(root, "Расположение показателей", new[] { "TopStrip", "BottomStrip", "Stacked" }, s.Layout.ToString());
-        fontSize = AddNumber(root, "Размер текста", 8, 30, s.FontSize);
-        opacity = AddNumber(root, "Прозрачность (%)", 30, 100, s.OpacityPercent);
-        margin = AddNumber(root, "Отступ от края", 0, 100, s.Margin);
+        var appearance = Card(content, "02  Внешний вид", "Положение и читаемость HUD");
+        position = AddCombo(appearance, "Положение на экране", Enum.GetNames<OverlayPosition>(), s.Position.ToString());
+        layout = AddCombo(appearance, "Расположение блоков", new[] { "TopStrip", "BottomStrip", "Stacked" }, s.Layout.ToString());
+        fontSize = AddNumber(appearance, "Размер текста", 8, 30, s.FontSize);
+        opacity = AddNumber(appearance, "Непрозрачность", 30, 100, s.OpacityPercent);
+        margin = AddNumber(appearance, "Отступ от края", 0, 100, s.Margin);
 
-        AddHeader(root, "Цвета показателей");
-        fpsColor = AddColor(root, "FPS", s.FpsColor);
-        gpuColor = AddColor(root, "GPU", s.GpuColor);
-        cpuColor = AddColor(root, "CPU", s.CpuColor);
-        ramColor = AddColor(root, "RAM", s.RamColor);
+        var colors = Card(content, "03  Цветовая схема", "Нажмите на цвет, чтобы изменить оттенок");
+        fpsColor = AddColor(colors, "FPS", s.FpsColor);
+        gpuColor = AddColor(colors, "GPU", s.GpuColor);
+        cpuColor = AddColor(colors, "CPU", s.CpuColor);
+        ramColor = AddColor(colors, "RAM", s.RamColor);
 
-        AddHeader(root, "Горячие клавиши");
-        AddHotkeyRow(root, "Показать / скрыть", s.ToggleKey, s.ToggleCtrl, s.ToggleAlt, s.ToggleShift, out toggleKey, out toggleCtrl, out toggleAlt, out toggleShift);
-        AddHotkeyRow(root, "Открыть настройки", s.SettingsKey, s.SettingsCtrl, s.SettingsAlt, s.SettingsShift, out settingsKey, out settingsCtrl, out settingsAlt, out settingsShift);
+        var hotkeys = Card(content, "04  Горячие клавиши", "Комбинации работают, даже когда игра активна");
+        AddHotkeyRow(hotkeys, "Показать / скрыть HUD", s.ToggleKey, s.ToggleCtrl, s.ToggleAlt, s.ToggleShift, out toggleKey, out toggleCtrl, out toggleAlt, out toggleShift);
+        AddHotkeyRow(hotkeys, "Открыть настройки", s.SettingsKey, s.SettingsCtrl, s.SettingsAlt, s.SettingsShift, out settingsKey, out settingsCtrl, out settingsAlt, out settingsShift);
 
-        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
-        var ok = new Button { Text = "Сохранить", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
-        buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
-        root.Controls.Add(buttons); root.SetColumnSpan(buttons, 2);
-        AcceptButton = ok; CancelButton = cancel;
-        ok.Click += (_, _) => SaveToModel();
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
+        root.Controls.Add(footer, 0, 1);
+        var save = ActionButton("Сохранить", Accent, Color.FromArgb(15, 25, 38));
+        var cancel = ActionButton("Отмена", Color.FromArgb(48, 56, 70), Color.White);
+        save.Click += (_, _) => { SaveToModel(); DialogResult = DialogResult.OK; Close(); };
+        cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+        footer.Controls.Add(save); footer.Controls.Add(cancel);
+        AcceptButton = save; CancelButton = cancel;
     }
 
+    private static FlowLayoutPanel Card(Control parent, string title, string subtitle)
+    {
+        var card = new FlowLayoutPanel { Width = 680, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Surface, Padding = new Padding(18), Margin = new Padding(0, 0, 0, 14) };
+        card.Controls.Add(new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 12, FontStyle.Bold), ForeColor = Accent, Margin = new Padding(0, 0, 0, 3) });
+        card.Controls.Add(new Label { Text = subtitle, AutoSize = true, ForeColor = Color.FromArgb(150, 162, 180), Margin = new Padding(0, 0, 0, 12) });
+        parent.Controls.Add(card); return card;
+    }
     private void SaveToModel()
     {
         s.ShowFps = fps.Checked; s.ShowGpuLoad = gpuLoad.Checked; s.ShowGpuTemp = gpuTemp.Checked;
         s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowCpuCores = cpuCores.Checked; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
         s.Position = Enum.Parse<OverlayPosition>(position.SelectedItem!.ToString()!);
-        s.Layout = Enum.Parse<OverlayLayout>(layout.SelectedItem!.ToString()!);
+        s.Layout = layout.SelectedItem!.ToString() switch { "BottomStrip" => OverlayLayout.BottomStrip, "Stacked" => OverlayLayout.Stacked, _ => OverlayLayout.TopStrip };
         s.FontSize = (int)fontSize.Value; s.OpacityPercent = (int)opacity.Value; s.Margin = (int)margin.Value;
         s.FpsColor = (string)fpsColor.Tag!; s.GpuColor = (string)gpuColor.Tag!; s.CpuColor = (string)cpuColor.Tag!; s.RamColor = (string)ramColor.Tag!;
         s.ToggleKey = (Keys)toggleKey.SelectedItem!; s.ToggleCtrl = toggleCtrl.Checked; s.ToggleAlt = toggleAlt.Checked; s.ToggleShift = toggleShift.Checked;
         s.SettingsKey = (Keys)settingsKey.SelectedItem!; s.SettingsCtrl = settingsCtrl.Checked; s.SettingsAlt = settingsAlt.Checked; s.SettingsShift = settingsShift.Checked;
     }
-
-    private static void AddHeader(TableLayoutPanel root, string text)
+    private static CheckBox AddCheck(Control parent, string text, bool value)
     {
-        var label = new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", 10, FontStyle.Bold), ForeColor = Color.DeepSkyBlue, Margin = new Padding(3, 12, 3, 6) };
-        root.Controls.Add(label); root.SetColumnSpan(label, 2);
+        var c = new CheckBox { Text = text, Checked = value, AutoSize = true, ForeColor = Color.FromArgb(226, 232, 241), BackColor = Surface, Margin = new Padding(2, 5, 2, 5) };
+        parent.Controls.Add(c); return c;
     }
-    private static CheckBox AddCheck(TableLayoutPanel root, string text, bool value, bool span = false)
+    private static void AddPair(Control parent, string label, Control control)
     {
-        var c = new CheckBox { Text = text, Checked = value, AutoSize = true, ForeColor = Color.White, Margin = new Padding(4, 4, 4, 4) };
-        root.Controls.Add(c); if (span) root.SetColumnSpan(c, 2); return c;
+        var row = new TableLayoutPanel { Width = 630, Height = 38, ColumnCount = 2, BackColor = Surface, Margin = new Padding(0, 2, 0, 2) };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58)); row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        row.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.FromArgb(215, 222, 233), Anchor = AnchorStyles.Left }, 0, 0);
+        control.Anchor = AnchorStyles.Left; row.Controls.Add(control, 1, 0); parent.Controls.Add(row);
     }
-    private static ComboBox AddCombo(TableLayoutPanel root, string label, string[] items, string selected)
+    private static ComboBox AddCombo(Control parent, string label, string[] items, string selected)
     {
-        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
-        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-        c.Items.AddRange(items); c.SelectedItem = selected; root.Controls.Add(c); return c;
+        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, BackColor = Color.FromArgb(43, 50, 63), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+        c.Items.AddRange(items); c.SelectedItem = selected; AddPair(parent, label, c); return c;
     }
-    private static NumericUpDown AddNumber(TableLayoutPanel root, string label, int min, int max, int value)
+    private static NumericUpDown AddNumber(Control parent, string label, int min, int max, int value)
     {
-        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
-        var n = new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), Width = 100 };
-        root.Controls.Add(n); return n;
+        var n = new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), Width = 100, BackColor = Color.FromArgb(43, 50, 63), ForeColor = Color.White };
+        AddPair(parent, label, n); return n;
     }
-    private static Button AddColor(TableLayoutPanel root, string label, string color)
+    private static Button AddColor(Control parent, string label, string color)
     {
-        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
-        var b = new Button { Text = color, Tag = color, BackColor = ColorTranslator.FromHtml(color), ForeColor = Contrast(ColorTranslator.FromHtml(color)), AutoSize = true };
-        b.Click += (_, _) =>
-        {
-            using var dialog = new ColorDialog { Color = ColorTranslator.FromHtml((string)b.Tag!) };
-            if (dialog.ShowDialog() == DialogResult.OK)
-            {
-                string hex = ColorTranslator.ToHtml(dialog.Color);
-                b.Tag = hex; b.Text = hex; b.BackColor = dialog.Color; b.ForeColor = Contrast(dialog.Color);
-            }
-        };
-        root.Controls.Add(b); return b;
+        var parsed = ColorTranslator.FromHtml(color);
+        var b = new Button { Text = color, Tag = color, BackColor = parsed, ForeColor = Contrast(parsed), Width = 110, Height = 29, FlatStyle = FlatStyle.Flat };
+        b.FlatAppearance.BorderSize = 0;
+        b.Click += (_, _) => { using var d = new ColorDialog { Color = ColorTranslator.FromHtml((string)b.Tag!) }; if (d.ShowDialog() == DialogResult.OK) { var hex = ColorTranslator.ToHtml(d.Color); b.Tag = hex; b.Text = hex; b.BackColor = d.Color; b.ForeColor = Contrast(d.Color); } };
+        AddPair(parent, label, b); return b;
+    }
+    private static Button ActionButton(string text, Color back, Color fore)
+    {
+        var b = new Button { Text = text, Width = 130, Height = 38, BackColor = back, ForeColor = fore, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand };
+        b.FlatAppearance.BorderSize = 0; return b;
     }
     private static Color Contrast(Color c) => (c.R * 299 + c.G * 587 + c.B * 114) / 1000 > 140 ? Color.Black : Color.White;
-
-    private static void AddHotkeyRow(TableLayoutPanel root, string label, Keys key, bool ctrl, bool alt, bool shift,
+    private static void AddHotkeyRow(Control parent, string label, Keys key, bool ctrl, bool alt, bool shift,
         out ComboBox keyBox, out CheckBox ctrlBox, out CheckBox altBox, out CheckBox shiftBox)
     {
-        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
-        var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
-        ctrlBox = new CheckBox { Text = "Ctrl", Checked = ctrl, AutoSize = true, ForeColor = Color.White };
-        altBox = new CheckBox { Text = "Alt", Checked = alt, AutoSize = true, ForeColor = Color.White };
-        shiftBox = new CheckBox { Text = "Shift", Checked = shift, AutoSize = true, ForeColor = Color.White };
-        keyBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
+        var row = new FlowLayoutPanel { Width = 630, Height = 42, WrapContents = false, BackColor = Surface, Margin = new Padding(0, 3, 0, 3), Padding = new Padding(0, 8, 0, 0) };
+        row.Controls.Add(new Label { Text = label, Width = 190, AutoSize = false, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft });
+        ctrlBox = new CheckBox { Text = "Ctrl", Checked = ctrl, AutoSize = true, ForeColor = Color.White, BackColor = Surface };
+        altBox = new CheckBox { Text = "Alt", Checked = alt, AutoSize = true, ForeColor = Color.White, BackColor = Surface };
+        shiftBox = new CheckBox { Text = "Shift", Checked = shift, AutoSize = true, ForeColor = Color.White, BackColor = Surface };
+        keyBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, BackColor = Color.FromArgb(43, 50, 63), ForeColor = Color.White };
         var keys = new[] { Keys.G, Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8, Keys.F9, Keys.F10, Keys.F11, Keys.F12, Keys.Insert, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.O };
         keyBox.Items.AddRange(keys.Cast<object>().ToArray()); keyBox.SelectedItem = key;
-        panel.Controls.Add(ctrlBox); panel.Controls.Add(altBox); panel.Controls.Add(shiftBox); panel.Controls.Add(keyBox);
-        root.Controls.Add(panel);
+        row.Controls.Add(ctrlBox); row.Controls.Add(altBox); row.Controls.Add(shiftBox); row.Controls.Add(keyBox); parent.Controls.Add(row);
     }
 }
-
 
 internal sealed class FpsEtwCapture : IDisposable
 {
