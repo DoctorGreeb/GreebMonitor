@@ -254,7 +254,6 @@ public sealed class MonitorForm : Form
     {
         try
         {
-            hardware.Update();
             var cpu = hardware.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu);
             if (cpu is null) return;
             cpu.Update();
