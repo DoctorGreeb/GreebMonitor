@@ -8,13 +8,16 @@ Implemented in this first slice:
 - Native Rust desktop application using egui/eframe (no .NET runtime).
 - Always-on-top, borderless transparent HUD window.
 - CPU utilization and physical RAM telemetry via sysinfo.
+- Per-logical-CPU utilization history graphs (rolling 80-sample history).
+- Overlay opacity slider is applied to the HUD background and metric cards.
+- Manual window drag action from the title row.
 - NVIDIA GPU utilization, temperature and device name via NVML.
 - Initial dark Material-inspired settings panel with persistent JSON settings.
 - Release profile tuned for size (LTO, one codegen unit, strip, opt-level z).
 
 Not yet ported:
 - FPS capture through Windows DXGI ETW and game picker.
-- CPU temperature sensors and physical-core history graphs.
+- CPU temperature sensors and physical-core mapping/history graphs (current graphs are per logical CPU thread, not physical-core grouped).
 - Global hotkeys, tray icon, multi-monitor positioning and full settings parity.
 - Compatibility testing and measured binary/RAM comparisons.
 
