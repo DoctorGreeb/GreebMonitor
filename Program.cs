@@ -782,8 +782,10 @@ internal sealed class CoreGraphPanel : Control
             {
                 var line = new PointF[points.Count];
                 for (int j = 0; j < points.Count; j++)
+                {
                     double sample = double.IsFinite(points[j]) ? Math.Clamp(points[j], 0, 100) : 0;
                     line[j] = new PointF(x + 4 + j * Math.Max(1, cellW - 8) / (float)(points.Count - 1), Height - 8 - (float)sample * (Height - 28) / 100f);
+                }
                 e.Graphics.DrawLines(accent, line);
             }
         }
