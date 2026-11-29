@@ -44,7 +44,7 @@ struct Telemetry {
     cpu: f32,
     ram_used_gb: f64,
     ram_total_gb: f64,
-    gpu: Option<f32>,
+    gpu: Option<u32>,
     gpu_temp: Option<u32>,
     fps: Option<u32>,
     gpu_name: String,
