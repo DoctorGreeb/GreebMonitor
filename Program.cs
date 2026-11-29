@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using LibreHardwareMonitor.Hardware;
 using System.Windows.Forms;
@@ -50,6 +51,23 @@ public sealed class MonitorForm : Form
     private readonly List<float> gpuHistory = new();
     private readonly List<double> frameTimes = new();
     private readonly DateTime startedAt = DateTime.Now;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
     private readonly int logicalCores = Environment.ProcessorCount;
     private PerformanceCounter? totalCpu;
     private PerformanceCounter? memoryCounter;
@@ -255,10 +273,13 @@ public sealed class MonitorForm : Form
             if (memoryCounter is not null)
             {
                 float committed = memoryCounter.NextValue();
-                var os = new Microsoft.VisualBasic.Devices.ComputerInfo();
-                double usedGb = (os.TotalPhysicalMemory - os.AvailablePhysicalMemory) / 1073741824d;
-                double totalGb = os.TotalPhysicalMemory / 1073741824d;
-                ramSummary.Text = $"RAM  {usedGb:0.0}/{totalGb:0.0} GB used  |  Commit {committed:0}%";
+                var memory = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+                if (GlobalMemoryStatusEx(ref memory))
+                {
+                    double usedGb = (memory.ullTotalPhys - memory.ullAvailPhys) / 1073741824d;
+                    double totalGb = memory.ullTotalPhys / 1073741824d;
+                    ramSummary.Text = $"RAM  {usedGb:0.0}/{totalGb:0.0} GB used  |  Commit {committed:0}%";
+                }
             }
             RefreshCpuSensors();
             RefreshSelectedProcess();
@@ -446,6 +467,18 @@ public sealed class MonitorForm : Form
         const string chars = "▁▂▃▄▅▆▇█";
         if (values.Count == 0) return "──────────";
         return new string(values.TakeLast(10).Select(v => chars[Math.Clamp((int)Math.Round(v / 100f * 7), 0, 7)]).ToArray());
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WmNcHitTest = 0x84;
+        const int HtCaption = 2;
+        if (overlayMode && m.Msg == WmNcHitTest)
+        {
+            m.Result = (IntPtr)HtCaption;
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     private void ToggleOverlay()
