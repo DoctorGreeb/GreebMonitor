@@ -269,7 +269,6 @@ public sealed class MonitorForm : Form
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
-    private static string hName(ISensor sensor) => sensor.Hardware.Name + " / " + sensor.Name;
     private static IEnumerable<IHardware> FlattenHardware(IHardware hw)
     {
         yield return hw;
@@ -295,8 +294,7 @@ public sealed class MonitorForm : Form
             if (!File.Exists(sensorLogPath))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(sensorLogPath)!);
-                File.WriteAllLines(sensorLogPath, allHardware.SelectMany(h => h.Sensors)
-                    .Select(s => $"{hName(s)} | {s.SensorType} | {(s.Value.HasValue ? s.Value.Value.ToString("0.0", CultureInfo.InvariantCulture) : "null")}"));
+                File.WriteAllLines(sensorLogPath, allHardware.SelectMany(h => h.Sensors.Select(s => $"{h.Name} / {s.Name} | {s.SensorType} | {(s.Value.HasValue ? s.Value.Value.ToString("0.0", CultureInfo.InvariantCulture) : "null")}")));
             }
 
             // Prefer the actual CPU package/die sensor; ignore inactive zero-degree sensors.
@@ -404,7 +402,7 @@ public sealed class MonitorForm : Form
         try
         {
             if (!GetLogicalProcessorInformationEx(RelationProcessorCore, buffer, ref length)) return Array.Empty<int[]>();
-            var bytes = new byte[length]; Marshal.Copy(buffer, bytes, 0, (int)length);
+            var bytes = new byte[(int)length]; Marshal.Copy(buffer, bytes, 0, (int)length);
             var cores = new List<(ushort group, ulong mask)>();
             int offset = 0;
             while (offset + 8 <= bytes.Length)
