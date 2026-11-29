@@ -77,15 +77,15 @@ public sealed class MonitorForm : Form
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
-    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 46, Width = 760, Margin = Padding.Empty, Padding = new Padding(2, 0, 2, 0), BackColor = Color.FromArgb(24, 28, 36) };
-    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 760, Height = 78, Margin = new Padding(8, 0, 8, 0), Padding = new Padding(0, 0, 0, 2), BackColor = Color.FromArgb(24, 28, 36) };
+    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 46, Width = 820, Margin = Padding.Empty, Padding = new Padding(2, 0, 2, 0), BackColor = Color.FromArgb(24, 28, 36) };
+    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 820, Height = 78, Margin = new Padding(8, 0, 8, 0), Padding = new Padding(0, 0, 0, 2), BackColor = Color.FromArgb(24, 28, 36) };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
-    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 756, Height = 30, ForeColor = Color.FromArgb(190, 199, 212), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.FromArgb(24, 28, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
+    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 816, Height = 30, ForeColor = Color.FromArgb(190, 199, 212), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.FromArgb(24, 28, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -134,6 +134,7 @@ public sealed class MonitorForm : Form
         {
             label.AutoSize = false;
             label.Height = 42;
+            label.Font = new Font("Segoe UI", 11, FontStyle.Bold);
             label.Margin = new Padding(0, 0, 8, 0);
             label.Padding = new Padding(2, 0, 0, 0);
             label.TextAlign = ContentAlignment.MiddleLeft;
@@ -144,7 +145,7 @@ public sealed class MonitorForm : Form
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
             metricsLine.Controls.Add(label);
         }
-        fpsLabel.Width = 96; gpuLabel.Width = 190; cpuLabel.Width = 170; ramLabel.Width = 260;
+        fpsLabel.Width = 100; gpuLabel.Width = 220; cpuLabel.Width = 180; ramLabel.Width = 280;
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         metricsLine.Dock = DockStyle.Fill;
@@ -587,25 +588,35 @@ internal sealed class SettingsForm : Form
     {
         s = settings;
         Text = "GreebMonitor • Настройки";
-        StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.Sizable;
-        MinimumSize = new Size(650, 700);
-        Size = new Size(760, 820);
+        StartPosition = FormStartPosition.Manual;
+        FormBorderStyle = FormBorderStyle.None;
         BackColor = Color.FromArgb(19, 23, 31);
         ForeColor = Color.FromArgb(235, 239, 245);
         Font = new Font("Segoe UI", 9.5f);
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(22), BackColor = BackColor };
+
+        var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int targetWidth = 1080, targetHeight = 900;
+        int actualWidth = Math.Min(targetWidth, screen.Width - 24);
+        int actualHeight = Math.Min(targetHeight, screen.Height - 24);
+        Size = new Size(actualWidth, actualHeight);
+        MinimumSize = new Size(Math.Min(720, actualWidth), Math.Min(600, actualHeight));
+        Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + (screen.Height - Height) / 2);
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(22), BackColor = BackColor };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         Controls.Add(root);
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = BackColor };
-        root.Controls.Add(scroll, 0, 0);
-        var content = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0,0,8,12), BackColor = BackColor };
-        scroll.Controls.Add(content);
-        content.Controls.Add(new Label { Text = "Настройте игровой HUD под себя", AutoSize = true, Font = new Font("Segoe UI", 19, FontStyle.Bold), ForeColor = Color.White, Margin = new Padding(2, 0, 0, 4) });
-        content.Controls.Add(new Label { Text = "Показатели, внешний вид и управление оверлеем", AutoSize = true, ForeColor = Color.FromArgb(153, 164, 181), Margin = new Padding(3, 0, 0, 18) });
+        root.Controls.Add(new Label { Text = "Настройки GreebMonitor", Dock = DockStyle.Fill, Font = new Font("Segoe UI", 22, FontStyle.Bold), ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
 
-        var display = Card(content, "01  Показатели", "Выберите данные, которые будут видны в игре");
+        var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = screen.Height < 940 || screen.Width < 1120, BackColor = BackColor };
+        root.Controls.Add(viewport, 0, 1);
+        var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, BackColor = BackColor, Padding = new Padding(0, 0, 8, 8) };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        viewport.Controls.Add(grid);
+
+        var display = Card(grid, "01  Показатели", "Выберите данные для игрового HUD", 0, 0);
         fps = AddCheck(display, "FPS", s.ShowFps);
         gpuLoad = AddCheck(display, "Загрузка видеокарты", s.ShowGpuLoad);
         gpuTemp = AddCheck(display, "Температура видеокарты", s.ShowGpuTemp);
@@ -613,27 +624,27 @@ internal sealed class SettingsForm : Form
         cpuTemp = AddCheck(display, "Температура процессора", s.ShowCpuTemp);
         cpuCores = AddCheck(display, "Графики физических ядер CPU", s.ShowCpuCores);
         ram = AddCheck(display, "Использование оперативной памяти", s.ShowRam);
-        detailed = AddCheck(display, "Расширенные данные (VRAM и процент RAM)", s.Detailed);
+        detailed = AddCheck(display, "Расширенные данные (VRAM и RAM)", s.Detailed);
 
-        var appearance = Card(content, "02  Внешний вид", "Положение и читаемость HUD");
+        var appearance = Card(grid, "02  Внешний вид", "Положение и читаемость HUD", 1, 0);
         position = AddCombo(appearance, "Положение на экране", Enum.GetNames<OverlayPosition>(), s.Position.ToString());
         layout = AddCombo(appearance, "Расположение блоков", new[] { "TopStrip", "BottomStrip", "Stacked" }, s.Layout.ToString());
         fontSize = AddNumber(appearance, "Размер текста", 8, 30, s.FontSize);
         opacity = AddNumber(appearance, "Непрозрачность", 30, 100, s.OpacityPercent);
         margin = AddNumber(appearance, "Отступ от края", 0, 100, s.Margin);
 
-        var colors = Card(content, "03  Цветовая схема", "Нажмите на цвет, чтобы изменить оттенок");
+        var colors = Card(grid, "03  Цветовая схема", "Нажмите на цвет для его изменения", 0, 1);
         fpsColor = AddColor(colors, "FPS", s.FpsColor);
         gpuColor = AddColor(colors, "GPU", s.GpuColor);
         cpuColor = AddColor(colors, "CPU", s.CpuColor);
         ramColor = AddColor(colors, "RAM", s.RamColor);
 
-        var hotkeys = Card(content, "04  Горячие клавиши", "Комбинации работают, даже когда игра активна");
+        var hotkeys = Card(grid, "04  Горячие клавиши", "Работают даже во время игры", 1, 1);
         AddHotkeyRow(hotkeys, "Показать / скрыть HUD", s.ToggleKey, s.ToggleCtrl, s.ToggleAlt, s.ToggleShift, out toggleKey, out toggleCtrl, out toggleAlt, out toggleShift);
         AddHotkeyRow(hotkeys, "Открыть настройки", s.SettingsKey, s.SettingsCtrl, s.SettingsAlt, s.SettingsShift, out settingsKey, out settingsCtrl, out settingsAlt, out settingsShift);
 
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
-        root.Controls.Add(footer, 0, 1);
+        root.Controls.Add(footer, 0, 2);
         var save = ActionButton("Сохранить", Accent, Color.FromArgb(15, 25, 38));
         var cancel = ActionButton("Отмена", Color.FromArgb(48, 56, 70), Color.White);
         save.Click += (_, _) => { SaveToModel(); DialogResult = DialogResult.OK; Close(); };
@@ -641,13 +652,12 @@ internal sealed class SettingsForm : Form
         footer.Controls.Add(save); footer.Controls.Add(cancel);
         AcceptButton = save; CancelButton = cancel;
     }
-
-    private static FlowLayoutPanel Card(Control parent, string title, string subtitle)
+    private static FlowLayoutPanel Card(Control parent, string title, string subtitle, int column, int row)
     {
-        var card = new FlowLayoutPanel { Width = 680, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Surface, Padding = new Padding(18), Margin = new Padding(0, 0, 0, 14) };
+        var card = new FlowLayoutPanel { Width = 490, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Surface, Padding = new Padding(18), Margin = new Padding(0, 0, 12, 14) };
         card.Controls.Add(new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 12, FontStyle.Bold), ForeColor = Accent, Margin = new Padding(0, 0, 0, 3) });
         card.Controls.Add(new Label { Text = subtitle, AutoSize = true, ForeColor = Color.FromArgb(150, 162, 180), Margin = new Padding(0, 0, 0, 12) });
-        parent.Controls.Add(card); return card;
+        parent.Controls.Add(card, column, row); return card;
     }
     private void SaveToModel()
     {
@@ -667,7 +677,7 @@ internal sealed class SettingsForm : Form
     }
     private static void AddPair(Control parent, string label, Control control)
     {
-        var row = new TableLayoutPanel { Width = 630, Height = 38, ColumnCount = 2, BackColor = Surface, Margin = new Padding(0, 2, 0, 2) };
+        var row = new TableLayoutPanel { Width = 450, Height = 38, ColumnCount = 2, BackColor = Surface, Margin = new Padding(0, 2, 0, 2) };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58)); row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
         row.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.FromArgb(215, 222, 233), Anchor = AnchorStyles.Left }, 0, 0);
         control.Anchor = AnchorStyles.Left; row.Controls.Add(control, 1, 0); parent.Controls.Add(row);
@@ -699,7 +709,7 @@ internal sealed class SettingsForm : Form
     private static void AddHotkeyRow(Control parent, string label, Keys key, bool ctrl, bool alt, bool shift,
         out ComboBox keyBox, out CheckBox ctrlBox, out CheckBox altBox, out CheckBox shiftBox)
     {
-        var row = new FlowLayoutPanel { Width = 630, Height = 42, WrapContents = false, BackColor = Surface, Margin = new Padding(0, 3, 0, 3), Padding = new Padding(0, 8, 0, 0) };
+        var row = new FlowLayoutPanel { Width = 450, Height = 42, WrapContents = false, BackColor = Surface, Margin = new Padding(0, 3, 0, 3), Padding = new Padding(0, 8, 0, 0) };
         row.Controls.Add(new Label { Text = label, Width = 190, AutoSize = false, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft });
         ctrlBox = new CheckBox { Text = "Ctrl", Checked = ctrl, AutoSize = true, ForeColor = Color.White, BackColor = Surface };
         altBox = new CheckBox { Text = "Alt", Checked = alt, AutoSize = true, ForeColor = Color.White, BackColor = Surface };
