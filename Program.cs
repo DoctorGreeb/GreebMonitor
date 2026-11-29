@@ -78,14 +78,14 @@ public sealed class MonitorForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
     private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 48, Width = 620, Margin = Padding.Empty, Padding = Padding.Empty };
-    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 620, Height = 82, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
+    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 560, Height = 82, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
-    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 620, Height = 30, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 16, FontStyle.Regular), BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 560, Height = 30, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 16, FontStyle.Regular), BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -106,7 +106,6 @@ public sealed class MonitorForm : Form
     private bool hotkeyToggleRegistered, hotkeySettingsRegistered;
     private bool userMoved;
     private SettingsForm? settingsForm;
-    private string? selectedProcessName;
     private bool dragging;
     private Point dragOffset;
     private readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GreebMonitor", "settings.json");
@@ -143,7 +142,7 @@ public sealed class MonitorForm : Form
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
             metricsLine.Controls.Add(label);
         }
-        fpsLabel.Width = 82; gpuLabel.Width = 170; cpuLabel.Width = 150; ramLabel.Width = 190;
+        fpsLabel.Width = 65; gpuLabel.Width = 150; cpuLabel.Width = 135; ramLabel.Width = 150;
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         metricsLine.Dock = DockStyle.Fill;
