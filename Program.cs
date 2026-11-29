@@ -404,7 +404,6 @@ public sealed class MonitorForm : Form
         {
             presentMonPath = dialog.FileName;
             status.Text = "PresentMon: " + Path.GetFileName(presentMonPath);
-            if (selectedPid > 0) StartCapture();
         }
     }
 
