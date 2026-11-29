@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -77,14 +78,17 @@ public sealed class MonitorForm : Form
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
+    private readonly CoreGraphPanel coreGraphPanel = new();
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
     private readonly MonitorSettings settings = LoadSettings();
-    private readonly Computer hardware = new() { IsCpuEnabled = true, IsGpuEnabled = true };
+    private readonly Computer hardware = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMotherboardEnabled = true };
+    private readonly string sensorLogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GreebMonitor", "hardware-sensors.txt");
     private IHardware? cpuHardware;
     private PerformanceCounter? totalCpu;
     private PerformanceCounter[] coreCpuCounters = Array.Empty<PerformanceCounter>();
+    private int[][] physicalCoreMap = Array.Empty<int[]>();
     private double[] coreCpuLoads = Array.Empty<double>();
     private PerformanceCounter? memoryCounter;
     private string? presentMonPath;
@@ -132,6 +136,11 @@ public sealed class MonitorForm : Form
             label.MouseUp += EndDrag;
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
         }
+        coreGraphPanel.Margin = new Padding(8, 2, 8, 4);
+        coreGraphPanel.Size = new Size(360, 66);
+        coreGraphPanel.Visible = settings.ShowCpuCores;
+        overlayPanel.Controls.Add(coreGraphPanel);
+        coreGraphPanel.MouseDown += BeginDrag; coreGraphPanel.MouseMove += DragMove; coreGraphPanel.MouseUp += EndDrag;
         MouseDown += BeginDrag; MouseMove += DragMove; MouseUp += EndDrag;
         BuildMenu();
         tray.Icon = SystemIcons.Application;
@@ -199,7 +208,9 @@ public sealed class MonitorForm : Form
                 .OrderBy(name => int.Parse(name, CultureInfo.InvariantCulture))
                 .ToArray();
             coreCpuCounters = instances.Select(name => new PerformanceCounter("Processor", "% Processor Time", name)).ToArray();
-            coreCpuLoads = new double[coreCpuCounters.Length];
+            physicalCoreMap = GetPhysicalCoreMap();
+            if (physicalCoreMap.Length == 0) physicalCoreMap = instances.Select((_, i) => new[] { i }).ToArray();
+            coreCpuLoads = new double[physicalCoreMap.Length];
             foreach (var counter in coreCpuCounters) _ = counter.NextValue();
             memoryCounter = new PerformanceCounter("Memory", "% Committed Bytes In Use");
             _ = totalCpu.NextValue(); _ = memoryCounter.NextValue();
@@ -218,10 +229,17 @@ public sealed class MonitorForm : Form
         try
         {
             if (totalCpu is not null) cpuLoadValue = totalCpu.NextValue();
+            var logicalLoads = new double[coreCpuCounters.Length];
             for (int i = 0; i < coreCpuCounters.Length; i++)
             {
-                try { coreCpuLoads[i] = coreCpuCounters[i].NextValue(); } catch { coreCpuLoads[i] = double.NaN; }
+                try { logicalLoads[i] = coreCpuCounters[i].NextValue(); } catch { logicalLoads[i] = double.NaN; }
             }
+            for (int i = 0; i < physicalCoreMap.Length; i++)
+            {
+                var values = physicalCoreMap[i].Where(x => x >= 0 && x < logicalLoads.Length).Select(x => logicalLoads[x]).Where(double.IsFinite).ToArray();
+                coreCpuLoads[i] = values.Length == 0 ? double.NaN : values.Average();
+            }
+            coreGraphPanel.SetValues(coreCpuLoads);
             ReadRam();
             ReadCpuTemperature();
             ReadGpu();
@@ -250,19 +268,35 @@ public sealed class MonitorForm : Form
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
+    private static string hName(ISensor sensor) => sensor.Hardware.Name + " / " + sensor.Name;
+    private static IEnumerable<IHardware> FlattenHardware(IHardware hw)
+    {
+        yield return hw;
+        foreach (var child in hw.SubHardware)
+            foreach (var nested in FlattenHardware(child)) yield return nested;
+    }
+    private static void UpdateHardwareTree(IHardware hw)
+    {
+        hw.Update();
+        foreach (var child in hw.SubHardware) UpdateHardwareTree(child);
+    }
+
     private void ReadCpuTemperature()
     {
         try
         {
-            var cpu = hardware.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu);
-            if (cpu is null) return;
-            cpu.Update();
-            foreach (var sub in cpu.SubHardware) sub.Update();
-
-            var sensors = cpu.Sensors.Concat(cpu.SubHardware.SelectMany(h => h.Sensors))
+            foreach (var h in hardware.Hardware) UpdateHardwareTree(h);
+            var allHardware = hardware.Hardware.SelectMany(FlattenHardware).ToList();
+            var sensors = allHardware.SelectMany(h => h.Sensors)
                 .Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue
                     && s.Value.Value > 1 && s.Value.Value < 120)
                 .ToList();
+            if (!File.Exists(sensorLogPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(sensorLogPath)!);
+                File.WriteAllLines(sensorLogPath, allHardware.SelectMany(h => h.Sensors)
+                    .Select(s => $"{hName(s)} | {s.SensorType} | {(s.Value.HasValue ? s.Value.Value.ToString("0.0", CultureInfo.InvariantCulture) : "null")}"));
+            }
 
             // Prefer the actual CPU package/die sensor; ignore inactive zero-degree sensors.
             var preferred = sensors
@@ -270,7 +304,8 @@ public sealed class MonitorForm : Form
                     s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) ||
                     s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
                     s.Name.Contains("CPU Die", StringComparison.OrdinalIgnoreCase) ||
-                    s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase));
+                    s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
+                    s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase));
             var temp = preferred.FirstOrDefault();
             if (temp?.Value is float value) cpuTemp = value;
         }
@@ -347,10 +382,8 @@ public sealed class MonitorForm : Form
         cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp || settings.ShowCpuCores;
         ramLabel.Visible = settings.ShowRam;
         gpuLabel.Text = ComposeMetric("GPU", settings.ShowGpuLoad ? Fmt(gpuLoad, "%") : null, settings.ShowGpuTemp ? Fmt(gpuTemp, "°C") : null) + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, "MB")}/{Fmt(gpuVramTotal, "MB")}" : "");
-        string cores = settings.ShowCpuCores && coreCpuLoads.Length > 0
-            ? "  " + string.Join("  ", coreCpuLoads.Select((value, index) => $"C{index} {Fmt(value, "%")}"))
-            : "";
-        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null) + cores;
+        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
+        coreGraphPanel.Visible = settings.ShowCpuCores && coreCpuLoads.Length > 0;
         ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
         fpsLabel.ForeColor = ParseColor(settings.FpsColor);
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
@@ -359,6 +392,55 @@ public sealed class MonitorForm : Form
         PerformLayout();
         PositionOverlay();
     }
+
+    private static int[][] GetPhysicalCoreMap()
+    {
+        const int RelationProcessorCore = 0;
+        uint length = 0;
+        _ = GetLogicalProcessorInformationEx(RelationProcessorCore, IntPtr.Zero, ref length);
+        if (length == 0) return Array.Empty<int[]>();
+        IntPtr buffer = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            if (!GetLogicalProcessorInformationEx(RelationProcessorCore, buffer, ref length)) return Array.Empty<int[]>();
+            var bytes = new byte[length]; Marshal.Copy(buffer, bytes, 0, (int)length);
+            var cores = new List<(ushort group, ulong mask)>();
+            int offset = 0;
+            while (offset + 8 <= bytes.Length)
+            {
+                uint relation = BitConverter.ToUInt32(bytes, offset);
+                int size = (int)BitConverter.ToUInt32(bytes, offset + 4);
+                if (size < 8 || offset + size > bytes.Length) break;
+                if (relation == RelationProcessorCore && size >= 48)
+                {
+                    ushort count = BitConverter.ToUInt16(bytes, offset + 30);
+                    for (int g = 0; g < count; g++)
+                    {
+                        int p = offset + 32 + g * 16;
+                        if (p + 10 <= offset + size)
+                            cores.Add((BitConverter.ToUInt16(bytes, p + 8), BitConverter.ToUInt64(bytes, p)));
+                    }
+                }
+                offset += size;
+            }
+            if (cores.Count == 0) return Array.Empty<int[]>();
+            var groupBases = new Dictionary<ushort, int>();
+            int baseIndex = 0;
+            foreach (var group in cores.Select(x => x.group).Distinct().OrderBy(x => x))
+            {
+                groupBases[group] = baseIndex;
+                int maxBit = cores.Where(x => x.group == group).Select(x => x.mask == 0 ? 0 : 64 - System.Numerics.BitOperations.LeadingZeroCount(x.mask)).DefaultIfEmpty(0).Max();
+                baseIndex += maxBit;
+            }
+            return cores.Select(core => Enumerable.Range(0, 64)
+                .Where(bit => (core.mask & (1UL << bit)) != 0)
+                .Select(bit => groupBases[core.group] + bit).ToArray()).Where(x => x.Length > 0).ToArray();
+        }
+        catch { return Array.Empty<int[]>(); }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetLogicalProcessorInformationEx(int relationshipType, IntPtr buffer, ref uint returnedLength);
 
     private static Color ParseColor(string? value)
     {
@@ -375,6 +457,7 @@ public sealed class MonitorForm : Form
         Opacity = Math.Clamp(settings.OpacityPercent, 30, 100) / 100d;
         Font = new Font("Segoe UI", Math.Clamp(settings.FontSize, 8, 30), FontStyle.Bold);
         foreach (var l in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel }) l.Font = Font;
+        coreGraphPanel.Visible = settings.ShowCpuCores && coreCpuLoads.Length > 0;
         overlayPanel.FlowDirection = settings.Layout == OverlayLayout.Stacked ? FlowDirection.TopDown : FlowDirection.LeftToRight;
         overlayPanel.WrapContents = false;
         overlayPanel.Controls.SetChildIndex(fpsLabel, 0);
@@ -651,6 +734,63 @@ internal sealed class SettingsForm : Form
         keyBox.Items.AddRange(keys.Cast<object>().ToArray()); keyBox.SelectedItem = key;
         panel.Controls.Add(ctrlBox); panel.Controls.Add(altBox); panel.Controls.Add(shiftBox); panel.Controls.Add(keyBox);
         root.Controls.Add(panel);
+    }
+}
+
+internal sealed class CoreGraphPanel : Control
+{
+    private readonly List<double>[] history = Enumerable.Range(0, 12).Select(_ => new List<double>()).ToArray();
+    private double[] values = Array.Empty<double>();
+    public CoreGraphPanel()
+    {
+        DoubleBuffered = true; BackColor = Color.FromArgb(18, 21, 27); ForeColor = Color.White;
+    }
+    public void SetValues(double[] next)
+    {
+        values = next.ToArray();
+        for (int i = 0; i < values.Length && i < history.Length; i++)
+        {
+            history[i].Add(values[i]);
+            if (history[i].Count > 36) history[i].RemoveAt(0);
+        }
+        Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (values.Length == 0) return;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        int count = values.Length, gap = 5, cellW = Math.Max(30, (ClientSize.Width - gap * (count - 1)) / count);
+        for (int i = 0; i < count; i++)
+        {
+            int x = i * (cellW + gap);
+            var rect = new Rectangle(x, 0, cellW, Height - 2);
+            using var bg = new SolidBrush(Color.FromArgb(34, 39, 48));
+            using var accent = new Pen(Color.FromArgb(255, 112, 190, 132), 1.5f);
+            using var textBrush = new SolidBrush(Color.Gainsboro);
+            e.Graphics.FillRoundedRectangle(bg, rect, 5);
+            e.Graphics.DrawString($"Ядро {i + 1}  {values[i]:0}%", Font, textBrush, x + 4, 3);
+            var points = history[i];
+            if (points.Count > 1)
+            {
+                var line = new PointF[points.Count];
+                for (int j = 0; j < points.Count; j++)
+                    line[j] = new PointF(x + 4 + j * Math.Max(1, cellW - 8) / (float)(points.Count - 1), Height - 8 - (float)Math.Clamp(points[j], 0, 100) * (Height - 28) / 100f);
+                e.Graphics.DrawLines(accent, line);
+            }
+        }
+    }
+}
+
+internal static class GraphicsExtensions
+{
+    public static void FillRoundedRectangle(this Graphics graphics, Brush brush, Rectangle bounds, int radius)
+    {
+        using var path = new GraphicsPath();
+        int d = radius * 2;
+        path.AddArc(bounds.X, bounds.Y, d, d, 180, 90); path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90); path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+        path.CloseFigure(); graphics.FillPath(brush, path);
     }
 }
 
