@@ -287,9 +287,18 @@ public sealed class MonitorForm : Form
         {
             foreach (var h in hardware.Hardware) UpdateHardwareTree(h);
             var allHardware = hardware.Hardware.SelectMany(FlattenHardware).ToList();
-            var sensors = allHardware.SelectMany(h => h.Sensors)
-                .Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue
-                    && s.Value.Value > 1 && s.Value.Value < 120)
+            var sensors = allHardware
+                .Where(h => h.HardwareType == HardwareType.Cpu || h.HardwareType == HardwareType.Motherboard)
+                .SelectMany(h => h.Sensors.Select(s => (hardware: h, sensor: s)))
+                .Where(x => x.sensor.SensorType == SensorType.Temperature && x.sensor.Value.HasValue
+                    && x.sensor.Value.Value > 1 && x.sensor.Value.Value < 120
+                    && (x.hardware.HardwareType == HardwareType.Cpu ||
+                        x.sensor.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("Socket", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) ||
+                        x.sensor.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(x => x.hardware.HardwareType == HardwareType.Cpu)
+                .Select(x => x.sensor)
                 .ToList();
             if (!File.Exists(sensorLogPath))
             {
