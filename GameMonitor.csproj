@@ -9,6 +9,7 @@
     <AssemblyName>GreebMonitor</AssemblyName>
     <RootNamespace>GameMonitor</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>mushroom.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.1" />
