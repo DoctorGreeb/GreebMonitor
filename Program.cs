@@ -89,7 +89,7 @@ public sealed class MonitorForm : Form
     private Process? presentMonProcess;
     private readonly List<double> frameTimes = new();
     private int selectedPid;
-    private double cpuTemp = double.NaN, gpuTemp = double.NaN, gpuLoad = double.NaN;
+    private double cpuTemp = double.NaN, cpuLoadValue = double.NaN, gpuTemp = double.NaN, gpuLoad = double.NaN;
     private double ramUsed = double.NaN, ramTotal = double.NaN;
     private double gpuVramUsed = double.NaN, gpuVramTotal = double.NaN;
     private bool hotkeyToggleRegistered, hotkeySettingsRegistered;
@@ -205,7 +205,7 @@ public sealed class MonitorForm : Form
     {
         try
         {
-            if (totalCpu is not null) _ = totalCpu.NextValue();
+            if (totalCpu is not null) cpuLoadValue = totalCpu.NextValue();
             ReadRam();
             ReadCpuTemperature();
             ReadGpu();
@@ -313,14 +313,14 @@ public sealed class MonitorForm : Form
         double fps = frameTimes.Count > 0 ? 1000d / frameTimes.Average() : double.NaN;
         fpsLabel.Text = double.IsNaN(fps) ? "FPS  —" : $"FPS  {fps:0}";
         gpuLabel.Text = $"GPU  {Fmt(gpuLoad, "%")}  {Fmt(gpuTemp, "°C")}" + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, " MB")}/{Fmt(gpuVramTotal, " MB")}" : "");
-        cpuLabel.Text = $"CPU  {Fmt(totalCpu is null ? double.NaN : SafeCpuValue(), "%")}  {Fmt(cpuTemp, "°C")}";
+        cpuLabel.Text = $"CPU  {Fmt(cpuLoadValue, "%")}  {Fmt(cpuTemp, "°C")}";
         ramLabel.Text = $"RAM  {Fmt(ramUsed, " GB")}/{Fmt(ramTotal, " GB")}" + (settings.Detailed && memoryCounter is not null ? $"  Commit {SafeMemoryValue():0}%" : "");
         fpsLabel.Visible = settings.ShowFps;
         gpuLabel.Visible = settings.ShowGpuLoad || settings.ShowGpuTemp;
         cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp;
         ramLabel.Visible = settings.ShowRam;
         gpuLabel.Text = ComposeMetric("GPU", settings.ShowGpuLoad ? Fmt(gpuLoad, "%") : null, settings.ShowGpuTemp ? Fmt(gpuTemp, "°C") : null) + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, "MB")}/{Fmt(gpuVramTotal, "MB")}" : "");
-        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(SafeCpuValue(), "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
+        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
         ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
         fpsLabel.ForeColor = ParseColor(settings.FpsColor);
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
@@ -332,7 +332,6 @@ public sealed class MonitorForm : Form
 
     private static string ComposeMetric(string name, params string?[] values) => name + "  " + string.Join("  ", values.Where(x => !string.IsNullOrWhiteSpace(x)));
     private static string Fmt(double value, string suffix) => double.IsNaN(value) ? "—" : (suffix == "%" ? $"{value:0}" : $"{value:0.0}") + suffix;
-    private float SafeCpuValue() { try { return totalCpu?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
     private float SafeMemoryValue() { try { return memoryCounter?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
 
     private void ApplySettings()
