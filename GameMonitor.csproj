@@ -15,7 +15,7 @@
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.1" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
-  <Target Name="GenerateMushroomIcon" BeforeTargets="CoreCompile" Condition="!Exists('$(MSBuildProjectDirectory)\mushroom.ico')">
+  <Target Name="GenerateMushroomIcon" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MSBuildProjectDirectory)\mushroom.ico')">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\GenerateIcon.ps1&quot;" />
   </Target>
 </Project>
