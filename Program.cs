@@ -77,15 +77,15 @@ public sealed class MonitorForm : Form
 
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
     private readonly FlowLayoutPanel overlayPanel = new();
-    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 44, Width = 760, Margin = Padding.Empty, Padding = Padding.Empty };
-    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 760, Height = 76, Margin = new Padding(8, 0, 8, 0), Padding = Padding.Empty };
+    private readonly FlowLayoutPanel metricsLine = new() { AutoSize = false, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Height = 46, Width = 760, Margin = Padding.Empty, Padding = new Padding(2, 0, 2, 0), BackColor = Color.FromArgb(24, 28, 36) };
+    private readonly TableLayoutPanel metricsColumn = new() { AutoSize = false, ColumnCount = 1, RowCount = 2, Width = 760, Height = 78, Margin = new Padding(8, 0, 8, 0), Padding = new Padding(0, 0, 0, 2), BackColor = Color.FromArgb(24, 28, 36) };
     private readonly FpsEtwCapture fpsCapture = new();
     private readonly Label fpsLabel = MetricLabel("FPS  —");
     private readonly Label gpuLabel = MetricLabel("GPU  —");
     private readonly Label cpuLabel = MetricLabel("CPU  —");
     private readonly Label ramLabel = MetricLabel("RAM  —");
     private readonly CoreGraphPanel coreGraphPanel = new();
-    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 760, Height = 28, ForeColor = Color.FromArgb(155, 163, 175), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Label hotkeyHint = new() { AutoSize = false, Width = 756, Height = 30, ForeColor = Color.FromArgb(190, 199, 212), Font = new Font("Segoe UI", 10, FontStyle.Regular), BackColor = Color.FromArgb(24, 28, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(4, 0, 0, 0) };
     private readonly ToolStripMenuItem showItem = new("Hide overlay");
     private readonly NotifyIcon tray = new();
     private readonly ContextMenuStrip menu = new();
@@ -128,30 +128,32 @@ public sealed class MonitorForm : Form
         overlayPanel.WrapContents = false;
         overlayPanel.Margin = Padding.Empty;
         overlayPanel.Padding = Padding.Empty;
-        overlayPanel.BackColor = BackColor;
+        overlayPanel.BackColor = Color.FromArgb(24, 28, 36);
         Controls.Add(overlayPanel);
         foreach (var label in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel })
         {
             label.AutoSize = false;
-            label.Height = 23;
-            label.Margin = new Padding(0, 0, 10, 0);
+            label.Height = 42;
+            label.Margin = new Padding(0, 0, 8, 0);
+            label.Padding = new Padding(2, 0, 0, 0);
             label.TextAlign = ContentAlignment.MiddleLeft;
+            label.AutoEllipsis = true;
             label.MouseDown += BeginDrag;
             label.MouseMove += DragMove;
             label.MouseUp += EndDrag;
             label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
             metricsLine.Controls.Add(label);
         }
-        fpsLabel.Width = 90; gpuLabel.Width = 230; cpuLabel.Width = 190; ramLabel.Width = 210;
-        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        fpsLabel.Width = 96; gpuLabel.Width = 190; cpuLabel.Width = 170; ramLabel.Width = 260;
+        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        metricsColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         metricsLine.Dock = DockStyle.Fill;
         metricsColumn.Controls.Add(metricsLine, 0, 0);
         hotkeyHint.Dock = DockStyle.Fill;
         metricsColumn.Controls.Add(hotkeyHint, 0, 1);
         overlayPanel.Controls.Add(metricsColumn);
         coreGraphPanel.Margin = new Padding(8, 0, 8, 0);
-        coreGraphPanel.Size = new Size(600, 76);
+        coreGraphPanel.Size = new Size(600, 78);
         coreGraphPanel.Visible = settings.ShowCpuCores;
         overlayPanel.Controls.Add(coreGraphPanel);
         coreGraphPanel.MouseDown += BeginDrag; coreGraphPanel.MouseMove += DragMove; coreGraphPanel.MouseUp += EndDrag;
