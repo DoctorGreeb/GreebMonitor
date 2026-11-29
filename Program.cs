@@ -29,6 +29,7 @@ internal sealed class MonitorSettings
     public bool ShowGpuTemp { get; set; } = true;
     public bool ShowCpuLoad { get; set; } = true;
     public bool ShowCpuTemp { get; set; } = true;
+    public bool ShowCpuCores { get; set; } = true;
     public bool ShowRam { get; set; } = true;
     public bool Detailed { get; set; } = false;
     public OverlayPosition Position { get; set; } = OverlayPosition.TopLeft;
@@ -83,6 +84,8 @@ public sealed class MonitorForm : Form
     private readonly Computer hardware = new() { IsCpuEnabled = true, IsGpuEnabled = true };
     private IHardware? cpuHardware;
     private PerformanceCounter? totalCpu;
+    private PerformanceCounter[] coreCpuCounters = Array.Empty<PerformanceCounter>();
+    private double[] coreCpuLoads = Array.Empty<double>();
     private PerformanceCounter? memoryCounter;
     private string? presentMonPath;
     private string? captureCsvPath;
@@ -190,6 +193,14 @@ public sealed class MonitorForm : Form
         try
         {
             totalCpu = new PerformanceCounter("Processor", "% Processor Time", "_Total");
+            var category = new PerformanceCounterCategory("Processor");
+            var instances = category.GetInstanceNames()
+                .Where(name => name != "_Total" && int.TryParse(name, out _))
+                .OrderBy(name => int.Parse(name, CultureInfo.InvariantCulture))
+                .ToArray();
+            coreCpuCounters = instances.Select(name => new PerformanceCounter("Processor", "% Processor Time", name)).ToArray();
+            coreCpuLoads = new double[coreCpuCounters.Length];
+            foreach (var counter in coreCpuCounters) _ = counter.NextValue();
             memoryCounter = new PerformanceCounter("Memory", "% Committed Bytes In Use");
             _ = totalCpu.NextValue(); _ = memoryCounter.NextValue();
         }
@@ -207,6 +218,10 @@ public sealed class MonitorForm : Form
         try
         {
             if (totalCpu is not null) cpuLoadValue = totalCpu.NextValue();
+            for (int i = 0; i < coreCpuCounters.Length; i++)
+            {
+                try { coreCpuLoads[i] = coreCpuCounters[i].NextValue(); } catch { coreCpuLoads[i] = double.NaN; }
+            }
             ReadRam();
             ReadCpuTemperature();
             ReadGpu();
@@ -237,16 +252,28 @@ public sealed class MonitorForm : Form
 
     private void ReadCpuTemperature()
     {
-        if (cpuHardware is null) return;
         try
         {
-            cpuHardware.Update();
-            foreach (var sub in cpuHardware.SubHardware) sub.Update();
-            var sensors = cpuHardware.Sensors.Concat(cpuHardware.SubHardware.SelectMany(h => h.Sensors));
-            var temp = sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue)
-                .OrderByDescending(s => s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
-                .FirstOrDefault();
-            if (temp?.Value is float v) cpuTemp = v;
+            hardware.Update();
+            var cpu = hardware.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu);
+            if (cpu is null) return;
+            cpu.Update();
+            foreach (var sub in cpu.SubHardware) sub.Update();
+
+            var sensors = cpu.Sensors.Concat(cpu.SubHardware.SelectMany(h => h.Sensors))
+                .Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue
+                    && s.Value.Value > 1 && s.Value.Value < 120)
+                .ToList();
+
+            // Prefer the actual CPU package/die sensor; ignore inactive zero-degree sensors.
+            var preferred = sensors
+                .OrderByDescending(s =>
+                    s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) ||
+                    s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase) ||
+                    s.Name.Contains("CPU Die", StringComparison.OrdinalIgnoreCase) ||
+                    s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase));
+            var temp = preferred.FirstOrDefault();
+            if (temp?.Value is float value) cpuTemp = value;
         }
         catch { }
     }
@@ -321,7 +348,10 @@ public sealed class MonitorForm : Form
         cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp;
         ramLabel.Visible = settings.ShowRam;
         gpuLabel.Text = ComposeMetric("GPU", settings.ShowGpuLoad ? Fmt(gpuLoad, "%") : null, settings.ShowGpuTemp ? Fmt(gpuTemp, "°C") : null) + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, "MB")}/{Fmt(gpuVramTotal, "MB")}" : "");
-        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
+        string cores = settings.ShowCpuCores && coreCpuLoads.Length > 0
+            ? "  " + string.Join("  ", coreCpuLoads.Select((value, index) => $"C{index} {Fmt(value, "%")}"))
+            : "";
+        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(cpuLoadValue, "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null) + cores;
         ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
         fpsLabel.ForeColor = ParseColor(settings.FpsColor);
         gpuLabel.ForeColor = ParseColor(settings.GpuColor);
@@ -489,7 +519,9 @@ public sealed class MonitorForm : Form
         if (hotkeySettingsRegistered) UnregisterHotKey(Handle, HotkeySettings);
         try { if (presentMonProcess is { HasExited: false }) presentMonProcess.Kill(true); } catch { }
         presentMonProcess?.Dispose();
-        totalCpu?.Dispose(); memoryCounter?.Dispose();
+        totalCpu?.Dispose();
+        foreach (var counter in coreCpuCounters) counter.Dispose();
+        memoryCounter?.Dispose();
         try { hardware.Close(); } catch { }
         tray.Visible = false; tray.Dispose(); menu.Dispose();
     }
@@ -526,6 +558,7 @@ internal sealed class SettingsForm : Form
         gpuTemp = AddCheck(root, "Температура GPU", s.ShowGpuTemp);
         cpuLoad = AddCheck(root, "Загрузка CPU", s.ShowCpuLoad);
         cpuTemp = AddCheck(root, "Температура CPU", s.ShowCpuTemp);
+        var cpuCores = AddCheck(root, "Загрузка по логическим ядрам CPU", s.ShowCpuCores, true);
         ram = AddCheck(root, "Использование RAM", s.ShowRam);
         detailed = AddCheck(root, "Подробный режим (VRAM, проценты RAM)", s.Detailed, true);
 
@@ -558,7 +591,7 @@ internal sealed class SettingsForm : Form
     private void SaveToModel()
     {
         s.ShowFps = fps.Checked; s.ShowGpuLoad = gpuLoad.Checked; s.ShowGpuTemp = gpuTemp.Checked;
-        s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
+        s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowCpuCores = root.Controls.OfType<CheckBox>().FirstOrDefault(c => c.Text == "Загрузка по логическим ядрам CPU")?.Checked ?? true; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
         s.Position = Enum.Parse<OverlayPosition>(position.SelectedItem!.ToString()!);
         s.Layout = Enum.Parse<OverlayLayout>(layout.SelectedItem!.ToString()!);
         s.FontSize = (int)fontSize.Value; s.OpacityPercent = (int)opacity.Value; s.Margin = (int)margin.Value;
