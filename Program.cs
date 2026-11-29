@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
 using System.Windows.Forms;
 
@@ -18,505 +19,607 @@ internal static class Program
     }
 }
 
+internal enum OverlayPosition { TopLeft, TopRight, BottomLeft, BottomRight, TopCenter, BottomCenter }
+internal enum OverlayLayout { Stacked, TopStrip, BottomStrip }
+
+internal sealed class MonitorSettings
+{
+    public bool ShowFps { get; set; } = true;
+    public bool ShowGpuLoad { get; set; } = true;
+    public bool ShowGpuTemp { get; set; } = true;
+    public bool ShowCpuLoad { get; set; } = true;
+    public bool ShowCpuTemp { get; set; } = true;
+    public bool ShowRam { get; set; } = true;
+    public bool Detailed { get; set; } = false;
+    public OverlayPosition Position { get; set; } = OverlayPosition.TopLeft;
+    public OverlayLayout Layout { get; set; } = OverlayLayout.TopStrip;
+    public int FontSize { get; set; } = 13;
+    public int OpacityPercent { get; set; } = 88;
+    public int Margin { get; set; } = 14;
+    public string FpsColor { get; set; } = "#FFFFFF";
+    public string GpuColor { get; set; } = "#65D6FF";
+    public string CpuColor { get; set; } = "#77E39A";
+    public string RamColor { get; set; } = "#FFD166";
+    public Keys ToggleKey { get; set; } = Keys.G;
+    public bool ToggleCtrl { get; set; } = true;
+    public bool ToggleAlt { get; set; }
+    public bool ToggleShift { get; set; }
+    public Keys SettingsKey { get; set; } = Keys.G;
+    public bool SettingsCtrl { get; set; } = true;
+    public bool SettingsAlt { get; set; }
+    public bool SettingsShift { get; set; } = true;
+}
+
 internal sealed class ProcessChoice
 {
     public int Id { get; init; }
     public string Name { get; init; } = "";
-    public override string ToString() => $"{Name}  (PID {Id})";
+    public override string ToString() => $"{Name} (PID {Id})";
 }
 
 public sealed class MonitorForm : Form
 {
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
-    private readonly Label title = MakeLabel("GREEB MONITOR", 12, true, Color.DeepSkyBlue);
-    private readonly Label cpuSummary = MakeLabel("CPU: warming up");
-    private readonly Label cpuThermals = MakeLabel("CPU temperature / clock: —");
-    private readonly Label gpuSummary = MakeLabel("GPU: waiting for NVIDIA telemetry");
-    private readonly Label ramSummary = MakeLabel("RAM: —");
-    private readonly Label gameSummary = MakeLabel("GAME: select a process");
-    private readonly Label fpsSummary = MakeLabel("FPS: —     Frametime: — ms");
-    private readonly Label lowsSummary = MakeLabel("1% Low: —     0.1% Low: —");
-    private readonly Label graphSummary = MakeLabel("CPU  ▁▁▁▁▁▁▁▁▁▁     GPU  ▁▁▁▁▁▁▁▁▁▁");
-    private readonly Label status = MakeLabel("Ready");
-    private readonly ComboBox processPicker = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    private readonly Button refreshProcesses = new() { Text = "Refresh games", AutoSize = true };
-    private readonly Button captureButton = new() { Text = "Start FPS capture", AutoSize = true };
-    private readonly Button overlayButton = new() { Text = "Overlay mode", AutoSize = true };
-    private readonly Button presentMonButton = new() { Text = "Locate PresentMon", AutoSize = true };
-    private readonly CheckBox compactCheck = new() { Text = "Compact overlay", AutoSize = true, ForeColor = Color.Gainsboro };
-    private readonly FlowLayoutPanel coresPanel = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true };
-    private readonly List<Label> coreLabels = new();
-    private readonly List<ProgressBar> coreBars = new();
-    private readonly List<float> cpuHistory = new();
-    private readonly List<float> gpuHistory = new();
-    private readonly List<double> frameTimes = new();
-    private readonly DateTime startedAt = DateTime.Now;
+    private const int WmHotkey = 0x0312;
+    private const int HotkeyToggle = 1;
+    private const int HotkeySettings = 2;
+    private const uint ModAlt = 0x0001, ModControl = 0x0002, ModShift = 0x0004, ModNoRepeat = 0x4000;
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct MemoryStatusEx
-    {
-        public uint dwLength;
-        public uint dwMemoryLoad;
-        public ulong ullTotalPhys;
-        public ulong ullAvailPhys;
-        public ulong ullTotalPageFile;
-        public ulong ullAvailPageFile;
-        public ulong ullTotalVirtual;
-        public ulong ullAvailVirtual;
-        public ulong ullAvailExtendedVirtual;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
-    private readonly int logicalCores = Environment.ProcessorCount;
-    private PerformanceCounter? totalCpu;
-    private PerformanceCounter? memoryCounter;
-    private PerformanceCounter[]? coreCounters;
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 500 };
+    private readonly FlowLayoutPanel overlayPanel = new();
+    private readonly Label fpsLabel = MetricLabel("FPS  —");
+    private readonly Label gpuLabel = MetricLabel("GPU  —");
+    private readonly Label cpuLabel = MetricLabel("CPU  —");
+    private readonly Label ramLabel = MetricLabel("RAM  —");
+    private readonly ToolStripMenuItem showItem = new("Hide overlay");
+    private readonly NotifyIcon tray = new();
+    private readonly ContextMenuStrip menu = new();
+    private readonly MonitorSettings settings = LoadSettings();
     private readonly Computer hardware = new() { IsCpuEnabled = true, IsGpuEnabled = true };
     private IHardware? cpuHardware;
+    private PerformanceCounter? totalCpu;
+    private PerformanceCounter? memoryCounter;
     private string? presentMonPath;
     private string? captureCsvPath;
     private Process? presentMonProcess;
-    private long previousProcessCpu;
-    private DateTime previousProcessSample = DateTime.MinValue;
+    private readonly List<double> frameTimes = new();
     private int selectedPid;
-    private bool overlayMode;
-    private FormBorderStyle previousBorder;
-    private Size previousSize;
-    private double previousOpacity;
+    private double cpuTemp = double.NaN, gpuTemp = double.NaN, gpuLoad = double.NaN;
+    private double ramUsed = double.NaN, ramTotal = double.NaN;
+    private double gpuVramUsed = double.NaN, gpuVramTotal = double.NaN;
+    private bool hotkeyToggleRegistered, hotkeySettingsRegistered;
+    private SettingsForm? settingsForm;
+    private string? selectedProcessName;
+    private bool dragging;
+    private Point dragOffset;
+    private readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GreebMonitor", "settings.json");
 
     public MonitorForm()
     {
-        Text = "GreebMonitor";
+        Text = "GreebMonitor Overlay";
         Name = "GreebMonitor";
-        ClientSize = new Size(720, 610);
-        MinimumSize = new Size(620, 480);
-        StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(18, 21, 27);
-        ForeColor = Color.Gainsboro;
-        Font = new Font("Segoe UI", 9);
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
         TopMost = true;
-        BuildUi();
-        InitializeCounters();
-        InitializeHardware();
-        RefreshProcessesList();
-        timer.Tick += (_, _) => RefreshStats();
+        BackColor = Color.FromArgb(18, 21, 27);
+        Opacity = Math.Clamp(settings.OpacityPercent, 30, 100) / 100d;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(12, 7, 12, 7);
+        Font = new Font("Segoe UI", settings.FontSize, FontStyle.Bold);
+        overlayPanel.AutoSize = true;
+        overlayPanel.WrapContents = false;
+        overlayPanel.Margin = Padding.Empty;
+        overlayPanel.Padding = Padding.Empty;
+        overlayPanel.BackColor = BackColor;
+        Controls.Add(overlayPanel);
+        foreach (var label in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel })
+        {
+            label.Margin = new Padding(8, 3, 8, 3);
+            overlayPanel.Controls.Add(label);
+            label.MouseDown += BeginDrag;
+            label.MouseMove += DragMove;
+            label.MouseUp += EndDrag;
+            label.MouseClick += (_, e) => { if (e.Button == MouseButtons.Right) ShowContextMenu(Cursor.Position); };
+        }
+        MouseDown += BeginDrag; MouseMove += DragMove; MouseUp += EndDrag;
+        BuildMenu();
+        tray.Icon = SystemIcons.Application;
+        tray.Text = "GreebMonitor";
+        tray.ContextMenuStrip = menu;
+        tray.Visible = true;
+        tray.DoubleClick += (_, _) => OpenSettings();
+        InitializeTelemetry();
+        ApplySettings();
+        timer.Tick += (_, _) => UpdateMetrics();
         timer.Start();
-        Shown += (_, _) => RefreshStats();
-        FormClosing += (_, _) => StopCapture();
-        FormClosed += (_, _) => DisposeResources();
+        Shown += (_, _) => { RegisterHotkeys(); UpdateMetrics(); };
+        FormClosed += (_, _) => Cleanup();
     }
 
-    private static Label MakeLabel(string text, float size = 9, bool bold = false, Color? color = null) =>
-        new() { Text = text, AutoSize = true, ForeColor = color ?? Color.Gainsboro, Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular), Margin = new Padding(3, 5, 3, 5) };
-
-    private void BuildUi()
+    private static Label MetricLabel(string text) => new()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(12), BackColor = BackColor };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        for (int i = 0; i < 6; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Controls.Add(root);
+        Text = text, AutoSize = true, ForeColor = Color.White,
+        Font = new Font("Segoe UI", 13, FontStyle.Bold),
+        BackColor = Color.Transparent
+    };
 
-        var header = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        header.Controls.Add(title);
-        header.Controls.Add(new Label { Text = "  •  CPU / GPU / FPS / frametime", AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 8, 3, 3) });
-        root.Controls.Add(header, 0, 0);
-
-        AddRow(root, cpuSummary);
-        AddRow(root, cpuThermals);
-        AddRow(root, gpuSummary);
-        AddRow(root, ramSummary);
-        AddRow(root, graphSummary);
-        AddRow(root, gameSummary);
-
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, AutoSize = true };
-        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var gameControls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        gameControls.Controls.Add(processPicker);
-        gameControls.Controls.Add(refreshProcesses);
-        gameControls.Controls.Add(captureButton);
-        bottom.Controls.Add(gameControls, 0, 0);
-        var options = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        options.Controls.Add(presentMonButton);
-        options.Controls.Add(overlayButton);
-        options.Controls.Add(compactCheck);
-        bottom.Controls.Add(options, 0, 1);
-        var details = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        details.Controls.Add(fpsSummary, 0, 0);
-        details.Controls.Add(lowsSummary, 0, 1);
-        details.Controls.Add(status, 0, 2);
-        details.Controls.Add(coresPanel, 0, 3);
-        bottom.Controls.Add(details, 0, 2);
-        root.Controls.Add(bottom, 0, 7);
-
-        refreshProcesses.Click += (_, _) => RefreshProcessesList();
-        processPicker.SelectedIndexChanged += (_, _) => SelectProcess();
-        captureButton.Click += (_, _) => ToggleCapture();
-        presentMonButton.Click += (_, _) => LocatePresentMon();
-        overlayButton.Click += (_, _) => ToggleOverlay();
-        compactCheck.CheckedChanged += (_, _) => ApplyCompactMode();
-    }
-
-    private static void AddRow(TableLayoutPanel root, Control control)
+    private static MonitorSettings LoadSettings()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 1, 0, 1) };
-        control.Dock = DockStyle.Fill;
-        panel.Controls.Add(control);
-        root.Controls.Add(panel);
+        try
+        {
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GreebMonitor", "settings.json");
+            if (File.Exists(path)) return JsonSerializer.Deserialize<MonitorSettings>(File.ReadAllText(path)) ?? new();
+        }
+        catch { }
+        return new();
     }
 
-    private void InitializeCounters()
+    private void SaveSettings()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+            File.WriteAllText(settingsPath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) { MessageBox.Show(this, "Не удалось сохранить настройки: " + ex.Message); }
+    }
+
+    private void BuildMenu()
+    {
+        menu.Items.Add("Настройки…", null, (_, _) => OpenSettings());
+        menu.Items.Add(showItem);
+        showItem.Click += (_, _) => ToggleOverlayVisibility();
+        menu.Items.Add("Выбрать игру для FPS…", null, (_, _) => SelectGameAndStartCapture());
+        menu.Items.Add("Указать PresentMon…", null, (_, _) => LocatePresentMon());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Выход", null, (_, _) => Close());
+    }
+
+    private void ShowContextMenu(Point location) => menu.Show(location);
+
+    private void InitializeTelemetry()
     {
         try
         {
             totalCpu = new PerformanceCounter("Processor", "% Processor Time", "_Total");
-            coreCounters = Enumerable.Range(0, logicalCores)
-                .Select(i => new PerformanceCounter("Processor", "% Processor Time", i.ToString(CultureInfo.InvariantCulture)))
-                .ToArray();
             memoryCounter = new PerformanceCounter("Memory", "% Committed Bytes In Use");
-            _ = totalCpu.NextValue();
-            foreach (var counter in coreCounters) _ = counter.NextValue();
-            _ = memoryCounter.NextValue();
-            for (int i = 0; i < logicalCores; i++)
-            {
-                var cell = new FlowLayoutPanel { Width = 165, Height = 30, WrapContents = false, Margin = new Padding(2) };
-                var label = MakeLabel($"CPU{i:00}  0%");
-                label.Width = 65;
-                var bar = new ProgressBar { Width = 90, Height = 16, Maximum = 100, Margin = new Padding(2, 6, 2, 2) };
-                cell.Controls.Add(label);
-                cell.Controls.Add(bar);
-                coresPanel.Controls.Add(cell);
-                coreLabels.Add(label);
-                coreBars.Add(bar);
-            }
+            _ = totalCpu.NextValue(); _ = memoryCounter.NextValue();
         }
-        catch (Exception ex) { status.Text = "CPU counters: " + ex.Message; }
-    }
-
-    private void InitializeHardware()
-    {
+        catch { }
         try
         {
             hardware.Open();
             cpuHardware = hardware.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu);
-            status.Text = "Hardware sensors initialized. CPU temperature depends on sensor support.";
         }
-        catch (Exception ex) { status.Text = "Hardware sensor init: " + ex.Message; }
+        catch { }
     }
 
-    private void RefreshProcessesList()
-    {
-        int keep = (processPicker.SelectedItem as ProcessChoice)?.Id ?? selectedPid;
-        var choices = new List<ProcessChoice>();
-        foreach (var process in Process.GetProcesses())
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(process.MainWindowTitle) || process.Id == Environment.ProcessId) continue;
-                choices.Add(new ProcessChoice { Id = process.Id, Name = process.ProcessName });
-            }
-            catch { }
-            finally { process.Dispose(); }
-        }
-        choices = choices.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        processPicker.BeginUpdate();
-        processPicker.Items.Clear();
-        foreach (var item in choices) processPicker.Items.Add(item);
-        int index = choices.FindIndex(p => p.Id == keep);
-        if (index < 0 && choices.Count > 0) index = choices.FindIndex(p => p.Name.Contains("gta", StringComparison.OrdinalIgnoreCase));
-        if (index >= 0) processPicker.SelectedIndex = index;
-        processPicker.EndUpdate();
-        status.Text = $"Detected {choices.Count} visible applications.";
-    }
-
-    private void SelectProcess()
-    {
-        if (processPicker.SelectedItem is not ProcessChoice choice) return;
-        selectedPid = choice.Id;
-        previousProcessCpu = 0;
-        previousProcessSample = DateTime.MinValue;
-        gameSummary.Text = $"GAME: {choice.Name}.exe  | PID {choice.Id}";
-        if (presentMonProcess is { HasExited: false })
-        {
-            StopCapture();
-            StartCapture();
-        }
-    }
-
-    private void RefreshStats()
+    private void UpdateMetrics()
     {
         try
         {
-            if (totalCpu is not null)
-            {
-                float value = Math.Clamp(totalCpu.NextValue(), 0, 100);
-                cpuSummary.Text = $"CPU TOTAL  {value:0}%     THREADS  {logicalCores}     UPTIME  {(DateTime.Now - startedAt):hh\\:mm\\:ss}";
-                cpuHistory.Add(value);
-                if (cpuHistory.Count > 40) cpuHistory.RemoveAt(0);
-            }
-            if (coreCounters is not null)
-            {
-                for (int i = 0; i < coreCounters.Length; i++)
-                {
-                    int value = Math.Clamp((int)Math.Round(coreCounters[i].NextValue()), 0, 100);
-                    coreLabels[i].Text = $"CPU{i:00} {value,3}%";
-                    coreBars[i].Value = value;
-                }
-            }
-            if (memoryCounter is not null)
-            {
-                float committed = memoryCounter.NextValue();
-                var memory = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-                if (GlobalMemoryStatusEx(ref memory))
-                {
-                    double usedGb = (memory.ullTotalPhys - memory.ullAvailPhys) / 1073741824d;
-                    double totalGb = memory.ullTotalPhys / 1073741824d;
-                    ramSummary.Text = $"RAM  {usedGb:0.0}/{totalGb:0.0} GB used  |  Commit {committed:0}%";
-                }
-            }
-            RefreshCpuSensors();
-            RefreshSelectedProcess();
-            RefreshGpu();
-            RefreshFrameData();
-            graphSummary.Text = $"CPU  {Spark(cpuHistory)}     GPU  {Spark(gpuHistory)}";
+            if (totalCpu is not null) _ = totalCpu.NextValue();
+            ReadRam();
+            ReadCpuTemperature();
+            ReadGpu();
+            ReadFpsCsv();
+            UpdateOverlayText();
         }
-        catch (Exception ex) { status.Text = "Update: " + ex.Message; }
+        catch { }
     }
 
-    private void RefreshCpuSensors()
+    private void ReadRam()
     {
-        if (cpuHardware is null) { cpuThermals.Text = "CPU TEMP / CLOCK  sensor unavailable (try administrator mode)"; return; }
+        var m = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        if (GlobalMemoryStatusEx(ref m))
+        {
+            ramTotal = m.ullTotalPhys / 1073741824d;
+            ramUsed = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824d;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength, dwMemoryLoad;
+        public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+
+    private void ReadCpuTemperature()
+    {
+        if (cpuHardware is null) return;
         try
         {
             cpuHardware.Update();
             foreach (var sub in cpuHardware.SubHardware) sub.Update();
-            var sensors = cpuHardware.Sensors.Concat(cpuHardware.SubHardware.SelectMany(h => h.Sensors)).ToList();
+            var sensors = cpuHardware.Sensors.Concat(cpuHardware.SubHardware.SelectMany(h => h.Sensors));
             var temp = sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue)
-                .OrderByDescending(s => s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(s => s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault();
-            var clock = sensors.Where(s => s.SensorType == SensorType.Clock && s.Value.HasValue).OrderByDescending(s => s.Value).FirstOrDefault();
-            cpuThermals.Text = $"CPU TEMP  {(temp?.Value is float t ? $"{t:0}°C ({temp.Name})" : "—")}     CLOCK  {(clock?.Value is float c ? $"{c:0} MHz" : "—")}";
-        }
-        catch { cpuThermals.Text = "CPU TEMP / CLOCK  sensor read unavailable"; }
-    }
-
-    private void RefreshSelectedProcess()
-    {
-        if (selectedPid <= 0) return;
-        try
-        {
-            using var p = Process.GetProcessById(selectedPid);
-            double cpuPercent = 0;
-            DateTime now = DateTime.UtcNow;
-            long cpuTime = p.TotalProcessorTime.Ticks;
-            if (previousProcessSample != DateTime.MinValue)
-            {
-                double elapsed = (now - previousProcessSample).TotalMilliseconds;
-                if (elapsed > 0) cpuPercent = (cpuTime - previousProcessCpu) / (elapsed * TimeSpan.TicksPerMillisecond) / Environment.ProcessorCount * 100;
-            }
-            previousProcessCpu = cpuTime;
-            previousProcessSample = now;
-            gameSummary.Text = $"GAME: {p.ProcessName}.exe  | CPU {Math.Clamp(cpuPercent, 0, 100):0}%  | RAM {p.WorkingSet64 / 1073741824d:0.00} GB  | PID {selectedPid}";
-        }
-        catch { gameSummary.Text = "GAME: process exited — choose another application"; }
-    }
-
-    private void RefreshGpu()
-    {
-        try
-        {
-            using var process = new Process();
-            process.StartInfo = new ProcessStartInfo
-            {
-                FileName = "nvidia-smi.exe",
-                Arguments = "--query-gpu=index,name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,clocks.gr --format=csv,noheader,nounits",
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            process.Start();
-            string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(1200);
-            var lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var formatted = new List<string>();
-            float maxLoad = 0;
-            foreach (string line in lines)
-            {
-                var f = line.Split(',', StringSplitOptions.TrimEntries);
-                if (f.Length < 8) continue;
-                if (float.TryParse(f[2], NumberStyles.Any, CultureInfo.InvariantCulture, out float load)) maxLoad = Math.Max(maxLoad, load);
-                formatted.Add($"GPU{f[0]} {f[1]}  {f[2]}%  {f[3]}°C  VRAM {f[4]}/{f[5]} MB  {f[6]} W  {f[7]} MHz");
-            }
-            gpuSummary.Text = formatted.Count == 0 ? "GPU: NVIDIA telemetry unavailable" : string.Join("   |   ", formatted);
-            gpuHistory.Add(maxLoad);
-            if (gpuHistory.Count > 40) gpuHistory.RemoveAt(0);
-        }
-        catch { gpuSummary.Text = "GPU: nvidia-smi.exe unavailable"; }
-    }
-
-    private void ToggleCapture()
-    {
-        if (presentMonProcess is { HasExited: false }) { StopCapture(); return; }
-        StartCapture();
-    }
-
-    private void StartCapture()
-    {
-        if (selectedPid <= 0) { status.Text = "Select a running game/application first."; return; }
-        if (string.IsNullOrWhiteSpace(presentMonPath) || !File.Exists(presentMonPath))
-        {
-            LocatePresentMon();
-            if (string.IsNullOrWhiteSpace(presentMonPath)) return;
-        }
-        try
-        {
-            captureCsvPath = Path.Combine(AppContext.BaseDirectory, $"GreebMonitor-{selectedPid}.csv");
-            if (File.Exists(captureCsvPath)) File.Delete(captureCsvPath);
-            string processName = (processPicker.SelectedItem as ProcessChoice)?.Name ?? "";
-            var psi = new ProcessStartInfo
-            {
-                FileName = presentMonPath,
-                Arguments = $"--process_name \"{processName}.exe\" --output_file \"{captureCsvPath}\" --no_console_stats --v1_metrics",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(presentMonPath)!
-            };
-            presentMonProcess = Process.Start(psi);
-            captureButton.Text = "Stop FPS capture";
-            status.Text = "PresentMon capture running. If metrics stay blank, run GreebMonitor as administrator.";
-        }
-        catch (Exception ex) { status.Text = "Could not start PresentMon: " + ex.Message; }
-    }
-
-    private void LocatePresentMon()
-    {
-        using var dialog = new OpenFileDialog
-        {
-            Title = "Select PresentMon console executable",
-            Filter = "PresentMon executable|PresentMon*.exe;PresentMon.exe|Executable files|*.exe|All files|*.*"
-        };
-        if (dialog.ShowDialog(this) == DialogResult.OK)
-        {
-            presentMonPath = dialog.FileName;
-            status.Text = "PresentMon: " + Path.GetFileName(presentMonPath);
-        }
-    }
-
-    private void StopCapture()
-    {
-        try
-        {
-            if (presentMonProcess is { HasExited: false }) presentMonProcess.Kill(true);
-            presentMonProcess?.Dispose();
+            if (temp?.Value is float v) cpuTemp = v;
         }
         catch { }
-        presentMonProcess = null;
-        captureButton.Text = "Start FPS capture";
-        status.Text = "FPS capture stopped.";
     }
 
-    private void RefreshFrameData()
+    private void ReadGpu()
+    {
+        try
+        {
+            using var p = new Process();
+            p.StartInfo = new ProcessStartInfo
+            {
+                FileName = "nvidia-smi.exe",
+                Arguments = "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits",
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            p.Start();
+            string output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(700);
+            var first = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (first is null) return;
+            var f = first.Split(',', StringSplitOptions.TrimEntries);
+            if (f.Length >= 4)
+            {
+                double.TryParse(f[0], NumberStyles.Any, CultureInfo.InvariantCulture, out gpuLoad);
+                double.TryParse(f[1], NumberStyles.Any, CultureInfo.InvariantCulture, out gpuTemp);
+                double.TryParse(f[2], NumberStyles.Any, CultureInfo.InvariantCulture, out gpuVramUsed);
+                double.TryParse(f[3], NumberStyles.Any, CultureInfo.InvariantCulture, out gpuVramTotal);
+            }
+        }
+        catch { }
+    }
+
+    private void ReadFpsCsv()
     {
         if (string.IsNullOrWhiteSpace(captureCsvPath) || !File.Exists(captureCsvPath)) return;
         try
         {
             using var reader = new StreamReader(captureCsvPath, Encoding.UTF8, true);
-            string? headerLine = reader.ReadLine();
-            if (string.IsNullOrWhiteSpace(headerLine)) return;
-            var headers = headerLine.Split(',');
-            int frameIndex = Array.FindIndex(headers, h => h.Trim().Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase));
-            if (frameIndex < 0) frameIndex = Array.FindIndex(headers, h => h.Trim().Equals("MsBetweenDisplayChange", StringComparison.OrdinalIgnoreCase));
-            if (frameIndex < 0) { status.Text = "PresentMon CSV: frame-time column not found."; return; }
-            var values = new List<double>();
+            string? header = reader.ReadLine();
+            if (string.IsNullOrWhiteSpace(header)) return;
+            var columns = header.Split(',');
+            int ix = Array.FindIndex(columns, x => x.Trim().Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase));
+            if (ix < 0) ix = Array.FindIndex(columns, x => x.Trim().Equals("MsBetweenDisplayChange", StringComparison.OrdinalIgnoreCase));
+            if (ix < 0) return;
+            var recent = new Queue<double>();
             string? line;
             while ((line = reader.ReadLine()) is not null)
             {
                 var fields = line.Split(',');
-                if (fields.Length <= frameIndex) continue;
-                if (double.TryParse(fields[frameIndex], NumberStyles.Any, CultureInfo.InvariantCulture, out double ms) && ms > 0 && ms < 1000)
-                    values.Add(ms);
+                if (fields.Length > ix && double.TryParse(fields[ix], NumberStyles.Any, CultureInfo.InvariantCulture, out double ms) && ms > 0 && ms < 1000)
+                {
+                    recent.Enqueue(ms);
+                    while (recent.Count > 120) recent.Dequeue();
+                }
             }
-            if (values.Count == 0) return;
-            frameTimes.Clear();
-            frameTimes.AddRange(values.TakeLast(30000));
-            var recent = frameTimes.TakeLast(120).ToArray();
-            double avg = recent.Average();
-            fpsSummary.Text = $"FPS  {1000d / avg:0} avg (last 120 frames)     Frametime  {avg:0.00} ms     Samples {frameTimes.Count}";
-            lowsSummary.Text = $"1% Low  {LowPercent(frameTimes, 0.01):0} FPS     0.1% Low  {LowPercent(frameTimes, 0.001):0} FPS";
+            if (recent.Count > 0) frameTimes.Clear();
+            if (recent.Count > 0) frameTimes.AddRange(recent);
         }
         catch (IOException) { }
-        catch (Exception ex) { status.Text = "Frame data: " + ex.Message; }
+        catch { }
     }
 
-    private static double LowPercent(List<double> times, double fraction)
+    private void UpdateOverlayText()
     {
-        if (times.Count < 20) return 0;
-        var slowest = times.OrderByDescending(x => x).Take(Math.Max(1, (int)Math.Ceiling(times.Count * fraction)));
-        double averageMs = slowest.Average();
-        return averageMs > 0 ? 1000d / averageMs : 0;
+        double fps = frameTimes.Count > 0 ? 1000d / frameTimes.Average() : double.NaN;
+        fpsLabel.Text = double.IsNaN(fps) ? "FPS  —" : $"FPS  {fps:0}";
+        gpuLabel.Text = $"GPU  {Fmt(gpuLoad, "%")}  {Fmt(gpuTemp, "°C")}" + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, " MB")}/{Fmt(gpuVramTotal, " MB")}" : "");
+        cpuLabel.Text = $"CPU  {Fmt(totalCpu is null ? double.NaN : SafeCpuValue(), "%")}  {Fmt(cpuTemp, "°C")}";
+        ramLabel.Text = $"RAM  {Fmt(ramUsed, " GB")}/{Fmt(ramTotal, " GB")}" + (settings.Detailed && memoryCounter is not null ? $"  Commit {SafeMemoryValue():0}%" : "");
+        fpsLabel.Visible = settings.ShowFps;
+        gpuLabel.Visible = settings.ShowGpuLoad || settings.ShowGpuTemp;
+        cpuLabel.Visible = settings.ShowCpuLoad || settings.ShowCpuTemp;
+        ramLabel.Visible = settings.ShowRam;
+        gpuLabel.Text = ComposeMetric("GPU", settings.ShowGpuLoad ? Fmt(gpuLoad, "%") : null, settings.ShowGpuTemp ? Fmt(gpuTemp, "°C") : null) + (settings.Detailed ? $"  VRAM {Fmt(gpuVramUsed, "MB")}/{Fmt(gpuVramTotal, "MB")}" : "");
+        cpuLabel.Text = ComposeMetric("CPU", settings.ShowCpuLoad ? Fmt(SafeCpuValue(), "%") : null, settings.ShowCpuTemp ? Fmt(cpuTemp, "°C") : null);
+        ramLabel.Text = settings.Detailed ? $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}  ({Fmt(ramTotal > 0 ? ramUsed / ramTotal * 100 : double.NaN, "%")})" : $"RAM  {Fmt(ramUsed, "GB")}/{Fmt(ramTotal, "GB")}";
+        fpsLabel.ForeColor = ParseColor(settings.FpsColor);
+        gpuLabel.ForeColor = ParseColor(settings.GpuColor);
+        cpuLabel.ForeColor = ParseColor(settings.CpuColor);
+        ramLabel.ForeColor = ParseColor(settings.RamColor);
+        PerformLayout();
+        PositionOverlay();
     }
 
-    private static string Spark(List<float> values)
+    private static string ComposeMetric(string name, params string?[] values) => name + "  " + string.Join("  ", values.Where(x => !string.IsNullOrWhiteSpace(x)));
+    private static string Fmt(double value, string suffix) => double.IsNaN(value) ? "—" : (suffix == "%" ? $"{value:0}" : $"{value:0.0}") + suffix;
+    private float SafeCpuValue() { try { return totalCpu?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
+    private float SafeMemoryValue() { try { return memoryCounter?.NextValue() ?? float.NaN; } catch { return float.NaN; } }
+
+    private void ApplySettings()
     {
-        const string chars = "▁▂▃▄▅▆▇█";
-        if (values.Count == 0) return "──────────";
-        return new string(values.TakeLast(10).Select(v => chars[Math.Clamp((int)Math.Round(v / 100f * 7), 0, 7)]).ToArray());
+        Opacity = Math.Clamp(settings.OpacityPercent, 30, 100) / 100d;
+        Font = new Font("Segoe UI", Math.Clamp(settings.FontSize, 8, 30), FontStyle.Bold);
+        foreach (var l in new[] { fpsLabel, gpuLabel, cpuLabel, ramLabel }) l.Font = Font;
+        overlayPanel.FlowDirection = settings.Layout == OverlayLayout.Stacked ? FlowDirection.TopDown : FlowDirection.LeftToRight;
+        overlayPanel.WrapContents = false;
+        overlayPanel.Controls.SetChildIndex(fpsLabel, 0);
+        overlayPanel.Controls.SetChildIndex(gpuLabel, 1);
+        overlayPanel.Controls.SetChildIndex(cpuLabel, 2);
+        overlayPanel.Controls.SetChildIndex(ramLabel, 3);
+        Padding = new Padding(settings.Margin, 6, settings.Margin, 6);
+        UpdateOverlayText();
+        RegisterHotkeys();
+    }
+
+    private void PositionOverlay()
+    {
+        if (!IsHandleCreated) return;
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int x = settings.Position switch
+        {
+            OverlayPosition.TopRight or OverlayPosition.BottomRight => area.Right - Width - settings.Margin,
+            OverlayPosition.TopCenter or OverlayPosition.BottomCenter => area.Left + (area.Width - Width) / 2,
+            _ => area.Left + settings.Margin
+        };
+        int y = settings.Position switch
+        {
+            OverlayPosition.BottomLeft or OverlayPosition.BottomRight or OverlayPosition.BottomCenter => area.Bottom - Height - settings.Margin,
+            _ => area.Top + settings.Margin
+        };
+        Location = new Point(Math.Max(area.Left, x), Math.Max(area.Top, y));
+    }
+
+    private void RegisterHotkeys()
+    {
+        if (!IsHandleCreated) return;
+        if (hotkeyToggleRegistered) UnregisterHotKey(Handle, HotkeyToggle);
+        if (hotkeySettingsRegistered) UnregisterHotKey(Handle, HotkeySettings);
+        uint toggleMods = ModNoRepeat | (settings.ToggleCtrl ? ModControl : 0) | (settings.ToggleAlt ? ModAlt : 0) | (settings.ToggleShift ? ModShift : 0);
+        uint settingsMods = ModNoRepeat | (settings.SettingsCtrl ? ModControl : 0) | (settings.SettingsAlt ? ModAlt : 0) | (settings.SettingsShift ? ModShift : 0);
+        hotkeyToggleRegistered = RegisterHotKey(Handle, HotkeyToggle, toggleMods, (uint)settings.ToggleKey);
+        hotkeySettingsRegistered = RegisterHotKey(Handle, HotkeySettings, settingsMods, (uint)settings.SettingsKey);
     }
 
     protected override void WndProc(ref Message m)
     {
-        const int WmNcHitTest = 0x84;
-        const int HtCaption = 2;
-        if (overlayMode && m.Msg == WmNcHitTest)
+        if (m.Msg == WmHotkey)
         {
-            m.Result = (IntPtr)HtCaption;
-            return;
+            if (m.WParam.ToInt32() == HotkeyToggle) ToggleOverlayVisibility();
+            if (m.WParam.ToInt32() == HotkeySettings) OpenSettings();
         }
         base.WndProc(ref m);
     }
 
-    private void ToggleOverlay()
+    private void ToggleOverlayVisibility()
     {
-        overlayMode = !overlayMode;
-        if (overlayMode)
+        Visible = !Visible;
+        showItem.Text = Visible ? "Hide overlay" : "Show overlay";
+    }
+
+    private void OpenSettings()
+    {
+        if (settingsForm is { IsDisposed: false }) { settingsForm.Activate(); return; }
+        settingsForm = new SettingsForm(settings);
+        if (settingsForm.ShowDialog(this) == DialogResult.OK)
         {
-            previousBorder = FormBorderStyle;
-            previousSize = Size;
-            previousOpacity = Opacity;
-            FormBorderStyle = FormBorderStyle.None;
-            Opacity = 0.84;
-            TopMost = true;
-            compactCheck.Checked = true;
-            status.Text = "Overlay mode enabled. Position the window before launching the game.";
+            SaveSettings();
+            ApplySettings();
         }
-        else
+        settingsForm.Dispose();
+        settingsForm = null;
+    }
+
+    private void SelectGameAndStartCapture()
+    {
+        using var picker = new ProcessPickerForm();
+        if (picker.ShowDialog(this) != DialogResult.OK || picker.Selected is null) return;
+        selectedPid = picker.Selected.Id;
+        selectedProcessName = picker.Selected.Name;
+        if (presentMonProcess is { HasExited: false }) StopCapture();
+        if (string.IsNullOrWhiteSpace(presentMonPath)) { LocatePresentMon(); return; }
+        StartCapture();
+    }
+
+    private void LocatePresentMon()
+    {
+        using var dialog = new OpenFileDialog { Title = "Выберите PresentMon Console", Filter = "PresentMon executable|PresentMon*.exe;PresentMon.exe|Executable|*.exe" };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            FormBorderStyle = previousBorder;
-            Opacity = previousOpacity <= 0 ? 1 : previousOpacity;
-            Size = previousSize;
-            compactCheck.Checked = false;
+            presentMonPath = dialog.FileName;
+            if (selectedPid > 0) StartCapture();
         }
     }
 
-    private void ApplyCompactMode()
+    private void StartCapture()
     {
-        coresPanel.Visible = !compactCheck.Checked;
-        ClientSize = compactCheck.Checked ? new Size(720, 260) : new Size(720, 610);
-        if (overlayMode) Opacity = compactCheck.Checked ? 0.84 : 0.94;
+        if (selectedPid <= 0 || string.IsNullOrWhiteSpace(presentMonPath)) return;
+        try
+        {
+            captureCsvPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GreebMonitor", $"frames-{selectedPid}.csv");
+            Directory.CreateDirectory(Path.GetDirectoryName(captureCsvPath)!);
+            if (File.Exists(captureCsvPath)) File.Delete(captureCsvPath);
+            var psi = new ProcessStartInfo
+            {
+                FileName = presentMonPath,
+                Arguments = $"--process_id {selectedPid} --output_file \"{captureCsvPath}\" --no_console_stats --v1_metrics",
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(presentMonPath)!
+            };
+            presentMonProcess = Process.Start(psi);
+        }
+        catch (Exception ex) { MessageBox.Show(this, "Не удалось запустить PresentMon: " + ex.Message); }
     }
 
-    private void DisposeResources()
+    private void BeginDrag(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        dragging = true;
+        dragOffset = e.Location;
+    }
+    private void DragMove(object? sender, MouseEventArgs e)
+    {
+        if (!dragging) return;
+        Point screen = (sender as Control)?.PointToScreen(e.Location) ?? Cursor.Position;
+        Location = new Point(screen.X - dragOffset.X, screen.Y - dragOffset.Y);
+    }
+    private void EndDrag(object? sender, MouseEventArgs e) => dragging = false;
+
+    private void Cleanup()
     {
         timer.Stop();
-        totalCpu?.Dispose();
-        memoryCounter?.Dispose();
-        if (coreCounters is not null) foreach (var counter in coreCounters) counter.Dispose();
+        if (hotkeyToggleRegistered) UnregisterHotKey(Handle, HotkeyToggle);
+        if (hotkeySettingsRegistered) UnregisterHotKey(Handle, HotkeySettings);
+        try { if (presentMonProcess is { HasExited: false }) presentMonProcess.Kill(true); } catch { }
+        presentMonProcess?.Dispose();
+        totalCpu?.Dispose(); memoryCounter?.Dispose();
         try { hardware.Close(); } catch { }
-        StopCapture();
+        tray.Visible = false; tray.Dispose(); menu.Dispose();
+    }
+}
+
+internal sealed class SettingsForm : Form
+{
+    private readonly MonitorSettings s;
+    private readonly CheckBox fps, gpuLoad, gpuTemp, cpuLoad, cpuTemp, ram, detailed;
+    private readonly ComboBox position, layout, toggleKey, settingsKey;
+    private readonly NumericUpDown fontSize, opacity, margin;
+    private readonly CheckBox toggleCtrl, toggleAlt, toggleShift, settingsCtrl, settingsAlt, settingsShift;
+    private readonly Button fpsColor, gpuColor, cpuColor, ramColor;
+
+    public SettingsForm(MonitorSettings settings)
+    {
+        s = settings;
+        Text = "GreebMonitor — настройки";
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false; MinimizeBox = false;
+        ClientSize = new Size(540, 650);
+        BackColor = Color.FromArgb(28, 31, 39);
+        ForeColor = Color.White;
+        Font = new Font("Segoe UI", 9);
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 2, Padding = new Padding(14) };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        Controls.Add(root);
+
+        AddHeader(root, "Что показывать");
+        fps = AddCheck(root, "FPS", s.ShowFps);
+        gpuLoad = AddCheck(root, "Загрузка GPU", s.ShowGpuLoad);
+        gpuTemp = AddCheck(root, "Температура GPU", s.ShowGpuTemp);
+        cpuLoad = AddCheck(root, "Загрузка CPU", s.ShowCpuLoad);
+        cpuTemp = AddCheck(root, "Температура CPU", s.ShowCpuTemp);
+        ram = AddCheck(root, "Использование RAM", s.ShowRam);
+        detailed = AddCheck(root, "Подробный режим (VRAM, проценты RAM)", s.Detailed, true);
+
+        AddHeader(root, "Вид и расположение");
+        position = AddCombo(root, "Положение", Enum.GetNames<OverlayPosition>(), s.Position.ToString());
+        layout = AddCombo(root, "Расположение показателей", new[] { "TopStrip", "BottomStrip", "Stacked" }, s.Layout.ToString());
+        fontSize = AddNumber(root, "Размер текста", 8, 30, s.FontSize);
+        opacity = AddNumber(root, "Прозрачность (%)", 30, 100, s.OpacityPercent);
+        margin = AddNumber(root, "Отступ от края", 0, 100, s.Margin);
+
+        AddHeader(root, "Цвета показателей");
+        fpsColor = AddColor(root, "FPS", s.FpsColor);
+        gpuColor = AddColor(root, "GPU", s.GpuColor);
+        cpuColor = AddColor(root, "CPU", s.CpuColor);
+        ramColor = AddColor(root, "RAM", s.RamColor);
+
+        AddHeader(root, "Горячие клавиши");
+        AddHotkeyRow(root, "Показать / скрыть", s.ToggleKey, s.ToggleCtrl, s.ToggleAlt, s.ToggleShift, out toggleKey, out toggleCtrl, out toggleAlt, out toggleShift);
+        AddHotkeyRow(root, "Открыть настройки", s.SettingsKey, s.SettingsCtrl, s.SettingsAlt, s.SettingsShift, out settingsKey, out settingsCtrl, out settingsAlt, out settingsShift);
+
+        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
+        var ok = new Button { Text = "Сохранить", AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
+        root.Controls.Add(buttons); root.SetColumnSpan(buttons, 2);
+        AcceptButton = ok; CancelButton = cancel;
+        ok.Click += (_, _) => SaveToModel();
+    }
+
+    private void SaveToModel()
+    {
+        s.ShowFps = fps.Checked; s.ShowGpuLoad = gpuLoad.Checked; s.ShowGpuTemp = gpuTemp.Checked;
+        s.ShowCpuLoad = cpuLoad.Checked; s.ShowCpuTemp = cpuTemp.Checked; s.ShowRam = ram.Checked; s.Detailed = detailed.Checked;
+        s.Position = Enum.Parse<OverlayPosition>(position.SelectedItem!.ToString()!);
+        s.Layout = Enum.Parse<OverlayLayout>(layout.SelectedItem!.ToString()!);
+        s.FontSize = (int)fontSize.Value; s.OpacityPercent = (int)opacity.Value; s.Margin = (int)margin.Value;
+        s.FpsColor = (string)fpsColor.Tag!; s.GpuColor = (string)gpuColor.Tag!; s.CpuColor = (string)cpuColor.Tag!; s.RamColor = (string)ramColor.Tag!;
+        s.ToggleKey = (Keys)toggleKey.SelectedItem!; s.ToggleCtrl = toggleCtrl.Checked; s.ToggleAlt = toggleAlt.Checked; s.ToggleShift = toggleShift.Checked;
+        s.SettingsKey = (Keys)settingsKey.SelectedItem!; s.SettingsCtrl = settingsCtrl.Checked; s.SettingsAlt = settingsAlt.Checked; s.SettingsShift = settingsShift.Checked;
+    }
+
+    private static void AddHeader(TableLayoutPanel root, string text)
+    {
+        var label = new Label { Text = text, AutoSize = true, Font = new Font("Segoe UI", 10, FontStyle.Bold), ForeColor = Color.DeepSkyBlue, Margin = new Padding(3, 12, 3, 6) };
+        root.Controls.Add(label); root.SetColumnSpan(label, 2);
+    }
+    private static CheckBox AddCheck(TableLayoutPanel root, string text, bool value, bool span = false)
+    {
+        var c = new CheckBox { Text = text, Checked = value, AutoSize = true, ForeColor = Color.White, Margin = new Padding(4, 4, 4, 4) };
+        root.Controls.Add(c); if (span) root.SetColumnSpan(c, 2); return c;
+    }
+    private static ComboBox AddCombo(TableLayoutPanel root, string label, string[] items, string selected)
+    {
+        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
+        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        c.Items.AddRange(items); c.SelectedItem = selected; root.Controls.Add(c); return c;
+    }
+    private static NumericUpDown AddNumber(TableLayoutPanel root, string label, int min, int max, int value)
+    {
+        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
+        var n = new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), Width = 100 };
+        root.Controls.Add(n); return n;
+    }
+    private static Button AddColor(TableLayoutPanel root, string label, string color)
+    {
+        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
+        var b = new Button { Text = color, Tag = color, BackColor = ColorTranslator.FromHtml(color), ForeColor = Contrast(ColorTranslator.FromHtml(color)), AutoSize = true };
+        b.Click += (_, _) =>
+        {
+            using var dialog = new ColorDialog { Color = ColorTranslator.FromHtml((string)b.Tag!) };
+            if (dialog.ShowDialog() == DialogResult.OK)
+            {
+                string hex = ColorTranslator.ToHtml(dialog.Color);
+                b.Tag = hex; b.Text = hex; b.BackColor = dialog.Color; b.ForeColor = Contrast(dialog.Color);
+            }
+        };
+        root.Controls.Add(b); return b;
+    }
+    private static Color Contrast(Color c) => (c.R * 299 + c.G * 587 + c.B * 114) / 1000 > 140 ? Color.Black : Color.White;
+
+    private static void AddHotkeyRow(TableLayoutPanel root, string label, Keys key, bool ctrl, bool alt, bool shift,
+        out ComboBox keyBox, out CheckBox ctrlBox, out CheckBox altBox, out CheckBox shiftBox)
+    {
+        root.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Color.Gainsboro, Anchor = AnchorStyles.Left });
+        var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
+        ctrlBox = new CheckBox { Text = "Ctrl", Checked = ctrl, AutoSize = true, ForeColor = Color.White };
+        altBox = new CheckBox { Text = "Alt", Checked = alt, AutoSize = true, ForeColor = Color.White };
+        shiftBox = new CheckBox { Text = "Shift", Checked = shift, AutoSize = true, ForeColor = Color.White };
+        keyBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
+        var keys = new[] { Keys.G, Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8, Keys.F9, Keys.F10, Keys.F11, Keys.F12, Keys.Insert, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.O };
+        keyBox.Items.AddRange(keys.Cast<object>().ToArray()); keyBox.SelectedItem = key;
+        panel.Controls.Add(ctrlBox); panel.Controls.Add(altBox); panel.Controls.Add(shiftBox); panel.Controls.Add(keyBox);
+        root.Controls.Add(panel);
+    }
+}
+
+internal sealed class ProcessPickerForm : Form
+{
+    public ProcessChoice? Selected => list.SelectedItem as ProcessChoice;
+    private readonly ListBox list = new() { Dock = DockStyle.Fill };
+    public ProcessPickerForm()
+    {
+        Text = "Выбор игры"; StartPosition = FormStartPosition.CenterParent; Size = new Size(420, 500);
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(panel); panel.Controls.Add(list, 0, 0);
+        foreach (var p in Process.GetProcesses())
+        {
+            try { if (!string.IsNullOrWhiteSpace(p.MainWindowTitle)) list.Items.Add(new ProcessChoice { Id = p.Id, Name = p.ProcessName }); }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        var ok = new Button { Text = "Выбрать", DialogResult = DialogResult.OK, AutoSize = true };
+        panel.Controls.Add(ok, 0, 1); AcceptButton = ok;
     }
 }
